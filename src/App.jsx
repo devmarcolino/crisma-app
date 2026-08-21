@@ -11,14 +11,7 @@ import Configuracoes from './pages/Configuracoes';
 
 function PrivateRoute({ children }) {
   const { user, loading } = useAuth();
-  if (loading) return (
-    <div className="min-h-screen flex items-center justify-center bg-navy-700">
-      <div className="text-center">
-        <div className="w-12 h-12 border-4 border-gold-400 border-t-transparent rounded-full animate-spin mx-auto mb-4"/>
-        <p className="text-navy-200 text-sm">Carregando...</p>
-      </div>
-    </div>
-  );
+  if (loading) return <div className="min-h-screen flex items-center justify-center bg-navy-700"><div className="text-center"><div className="w-12 h-12 border-4 border-gold-400 border-t-transparent rounded-full animate-spin mx-auto mb-4"/><p className="text-navy-200 text-sm">Carregando...</p></div></div>;
   return user ? children : <Navigate to="/login" replace />;
 }
 
@@ -47,11 +40,5 @@ function AppRoutes() {
 }
 
 export default function App() {
-  return (
-    <BrowserRouter>
-      <AuthProvider>
-        <AppRoutes />
-      </AuthProvider>
-    </BrowserRouter>
-  );
+  return <BrowserRouter><AuthProvider><AppRoutes /></AuthProvider></BrowserRouter>;
 }

@@ -2,11 +2,6 @@ import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
-// =====================================================================
-//  CONFIGURAÇÃO DO FIREBASE
-//  Substitua os valores abaixo pelos do seu projeto Firebase:
-//  Console Firebase → Configurações do Projeto → Seus Apps → SDK Config
-// =====================================================================
 const firebaseConfig = {
   apiKey: "AIzaSyCIAIkaLkaTmPD4eOBRWsH8ISKAH3QN3Gs",
   authDomain: "crisma-sjc.firebaseapp.com",
@@ -19,5 +14,5 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
-export default app;
 export { firebaseConfig };
+export default app;

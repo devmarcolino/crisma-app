@@ -11,28 +11,25 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+    return onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
         const snap = await getDoc(doc(db, 'users', firebaseUser.uid));
-        const profile = snap.exists() ? snap.data() : { role: 'catequista', nome: firebaseUser.email };
         setUser(firebaseUser);
-        setUserProfile(profile);
+        setUserProfile(snap.exists() ? snap.data() : { role: 'catequista', nome: firebaseUser.email });
       } else {
-        setUser(null);
-        setUserProfile(null);
+        setUser(null); setUserProfile(null);
       }
       setLoading(false);
     });
-    return unsub;
   }, []);
 
-  const login = (email, password) => signInWithEmailAndPassword(auth, email, password);
-  const logout = () => signOut(auth);
-
-  const isCoordenacao = userProfile?.role === 'coordenacao';
-
   return (
-    <AuthContext.Provider value={{ user, userProfile, loading, login, logout, isCoordenacao }}>
+    <AuthContext.Provider value={{
+      user, userProfile, loading,
+      login: (e, p) => signInWithEmailAndPassword(auth, e, p),
+      logout: () => signOut(auth),
+      isCoordenacao: userProfile?.role === 'coordenacao'
+    }}>
       {children}
     </AuthContext.Provider>
   );
