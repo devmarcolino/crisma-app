@@ -12,14 +12,20 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     return onAuthStateChanged(auth, async (firebaseUser) => {
-      if (firebaseUser) {
-        const snap = await getDoc(doc(db, 'users', firebaseUser.uid));
-        setUser(firebaseUser);
-        setUserProfile(snap.exists() ? snap.data() : { role: 'catequista', nome: firebaseUser.email });
-      } else {
+      try {
+        if (firebaseUser) {
+          const snap = await getDoc(doc(db, 'users', firebaseUser.uid));
+          const profile = snap.exists() ? snap.data() : null;
+          setUser(profile?.ativo !== false ? firebaseUser : null);
+          setUserProfile(profile?.ativo !== false ? profile : null);
+        } else {
+          setUser(null); setUserProfile(null);
+        }
+      } catch {
         setUser(null); setUserProfile(null);
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     });
   }, []);
 

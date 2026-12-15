@@ -1,0 +1,61 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function profile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function active() { return signedIn() && profile().data.get('ativo', true) == true; }
+    function coordinator() { return active() && profile().data.role == 'coordenacao'; }
+    function assigned(turmaId) {
+      let turma = get(/databases/$(database)/documents/turmas/$(turmaId)).data;
+      return request.auth.uid in turma.get('catequistaIds', []) || turma.get('catequistaId', '') == request.auth.uid;
+    }
+    function validAttendance(id) {
+      let row = request.resource.data;
+      let turma = get(/databases/$(database)/documents/turmas/$(row.turmaId)).data;
+      return row.keys().hasOnly(['turmaId', 'data', 'crismandoId', 'crismandoNome', 'status', 'turmaAula', 'registradoEm'])
+        && row.keys().hasAll(['turmaId', 'data', 'crismandoId', 'status'])
+        && row.turmaId is string && row.data is string && row.crismandoId is string
+        && row.data.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && row.status in ['P', 'F']
+        && id == row.turmaId + '_' + row.data + '_' + row.crismandoId
+        && row.crismandoId in turma.get('crismandoIds', []);
+    }
+
+    match /users/{uid} {
+      allow get: if active() && (uid == request.auth.uid || coordinator());
+      allow list: if coordinator();
+      allow write: if false;
+    }
+    match /config/{id} {
+      allow read: if active();
+      allow write: if coordinator();
+    }
+    match /crismandos/{id} {
+      allow read: if active();
+      allow write: if coordinator();
+    }
+    match /turmas/{id} {
+      allow read: if active();
+      allow write: if coordinator();
+    }
+    match /chamadas/{id} {
+      allow read: if coordinator() || (active() && assigned(resource.data.turmaId));
+      allow create: if coordinator() || (active() && validAttendance(id) && assigned(request.resource.data.turmaId));
+      allow update: if coordinator() || (active() && validAttendance(id) && resource.data.turmaId == request.resource.data.turmaId && assigned(resource.data.turmaId));
+      allow delete: if coordinator() || (active() && assigned(resource.data.turmaId));
+    }
+    match /avisos/{id} {
+      allow read: if active();
+      allow write: if coordinator();
+    }
+    match /cronograma/{id} {
+      allow read: if active();
+      allow write: if coordinator();
+    }
+    match /feriadosLocais/{id} {
+      allow read: if active();
+      allow write: if coordinator();
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

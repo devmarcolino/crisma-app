@@ -1,0 +1,18 @@
+name = "crisma-access"
+main = "src/index.js"
+compatibility_date = "2026-12-15"
+workers_dev = true
+preview_urls = false
+
+[vars]
+FIREBASE_PROJECT_ID = "crisma-sjc"
+FIREBASE_API_KEY = "AIzaSyCIAIkaLkaTmPD4eOBRWsH8ISKAH3QN3Gs"
+APP_ORIGIN = "https://crisma-sjc.web.app"
+
+[triggers]
+crons = ["0 3 * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "crisma-access"
+database_id = "1939297b-5a12-410c-beab-129835071425"

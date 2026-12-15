@@ -1,0 +1,71 @@
+const encode = new TextEncoder();
+const url64 = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+const esc = encodeURIComponent;
+let cached = null;
+let cachedUntil = 0;
+
+export async function accessToken(env) {
+  if (cached && Date.now() < cachedUntil) return cached;
+  const service = JSON.parse(env.GOOGLE_SERVICE_ACCOUNT_JSON || '{}');
+  if (service.project_id !== env.FIREBASE_PROJECT_ID || !service.private_key || !service.client_email) throw new Error('Serviço não configurado.');
+  const time = Math.floor(Date.now() / 1000);
+  const header = url64(encode.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
+  const payload = url64(encode.encode(JSON.stringify({ iss: service.client_email, scope: 'https://www.googleapis.com/auth/cloud-platform', aud: 'https://oauth2.googleapis.com/token', iat: time, exp: time + 3600 })));
+  const der = Uint8Array.from(atob(service.private_key.replace(/-----[^-]+-----|\s/g, '')), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey('pkcs8', der, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+  const signature = url64(new Uint8Array(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, encode.encode(`${header}.${payload}`))));
+  const response = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: `${header}.${payload}.${signature}` }) });
+  if (!response.ok) throw new Error('Falha na autenticação do serviço.');
+  cached = (await response.json()).access_token;
+  cachedUntil = Date.now() + 50 * 60 * 1000;
+  return cached;
+}
+
+async function requestJson(url, method, body, bearer) {
+  const response = await fetch(url, { method, headers: { Authorization: `Bearer ${bearer}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    if (data.error?.message?.includes('EMAIL_EXISTS')) throw new Error('Este e-mail já possui uma conta.');
+    throw new Error('Serviço Google indisponível.');
+  }
+  return data;
+}
+
+export const authAdmin = (env, suffix, body, bearer) => requestJson(`https://identitytoolkit.googleapis.com/v1/projects/${esc(env.FIREBASE_PROJECT_ID)}/accounts${suffix}?key=${esc(env.FIREBASE_API_KEY)}`, 'POST', body, bearer);
+const profileUrl = (env, uid) => `https://firestore.googleapis.com/v1/projects/${esc(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/users/${esc(uid)}`;
+const value = text => ({ stringValue: String(text) });
+export async function getProfile(env, uid, bearer) {
+  const response = await fetch(profileUrl(env, uid), { headers: { Authorization: `Bearer ${bearer}` } });
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error('Não foi possível consultar o perfil.');
+  const fields = (await response.json()).fields || {};
+  return { uid, nome: fields.nome?.stringValue || '', email: fields.email?.stringValue || '', role: fields.role?.stringValue || '', ativo: fields.ativo?.booleanValue !== false };
+}
+export async function putProfile(env, uid, profile, bearer) {
+  const fields = { nome: value(profile.nome), email: value(profile.email), role: value(profile.role), ativo: { booleanValue: profile.ativo } };
+  const mask = Object.keys(fields).map(key => `updateMask.fieldPaths=${key}`).join('&');
+  await requestJson(`${profileUrl(env, uid)}?${mask}`, 'PATCH', { fields }, bearer);
+}
+export async function requireCoordinator(request, env, bearer) {
+  const match = /^Bearer (\S+)$/.exec(request.headers.get('Authorization') || '');
+  if (!match) throw new Error('Acesso não autorizado.');
+  const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${esc(env.FIREBASE_API_KEY)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: match[1] }) });
+  if (!response.ok) throw new Error('Sessão inválida.');
+  const authUser = (await response.json()).users?.[0];
+  if (!authUser?.localId || authUser.disabled) throw new Error('Sessão inválida.');
+  const profile = await getProfile(env, authUser.localId, bearer);
+  if (profile?.role !== 'coordenacao' || !profile.ativo) throw new Error('Acesso restrito à coordenação.');
+  return profile;
+}
+export async function hasOtherCoordinator(env, uid, bearer) {
+  let pageToken = '';
+  do {
+    const url = `https://firestore.googleapis.com/v1/projects/${esc(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/users?pageSize=100${pageToken ? `&pageToken=${esc(pageToken)}` : ''}`;
+    const response = await fetch(url, { headers: { Authorization: `Bearer ${bearer}` } });
+    if (!response.ok) throw new Error('Não foi possível verificar a coordenação.');
+    const page = await response.json();
+    if ((page.documents || []).some(item => item.name.split('/').pop() !== uid && item.fields?.role?.stringValue === 'coordenacao' && item.fields?.ativo?.booleanValue !== false)) return true;
+    pageToken = page.nextPageToken || '';
+  } while (pageToken);
+  return false;
+}
