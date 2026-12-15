@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot, getDocs } from 'firebase/firestore';
+import { collection, addDoc, updateDoc, serverTimestamp, doc, onSnapshot, getDocs } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { Plus, Edit2, Trash2, X, Users, BookOpen, ChevronDown, ChevronUp } from 'lucide-react';
@@ -7,11 +7,11 @@ export default function Turmas() {
   const { isCoordenacao, user } = useAuth();
   const [turmas,setTurmas]=useState([]); const [crismandos,setCrismandos]=useState([]); const [allUsers,setAllUsers]=useState([]); const [showForm,setShowForm]=useState(false); const [form,setForm]=useState({nome:'',sala:'',catequistaIds:[],crismandoIds:[]}); const [editId,setEditId]=useState(null); const [expandido,setExpandido]=useState(null); const [saving,setSaving]=useState(false); const [busca,setBusca]=useState('');
   useEffect(()=>{
-    const u1=onSnapshot(collection(db,'turmas'),snap=>setTurmas(snap.docs.map(d=>({id:d.id,...d.data()}))));
+    const u1=onSnapshot(collection(db,'turmas'),snap=>setTurmas(snap.docs.map(d=>({id:d.id,...d.data()})).filter(t=>t.ativo!==false)));
     const u2=onSnapshot(collection(db,'crismandos'),snap=>setCrismandos(snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.ativo!==false)));
-    getDocs(collection(db,'users')).then(snap=>setAllUsers(snap.docs.map(d=>({id:d.id,...d.data()}))));
+    if(isCoordenacao)getDocs(collection(db,'users')).then(snap=>setAllUsers(snap.docs.map(d=>({id:d.id,...d.data()}))));
     return()=>{u1();u2();};
-  },[]);
+  },[isCoordenacao]);
   const vis=isCoordenacao?turmas:turmas.filter(t=>t.catequistaIds?.includes(user?.uid)||t.catequistaId===user?.uid);
   const openForm=(t=null)=>{if(t){setForm({nome:t.nome||'',sala:t.sala||'',catequistaIds:t.catequistaIds||(t.catequistaId?[t.catequistaId]:[]),crismandoIds:t.crismandoIds||[]});setEditId(t.id);}else{setForm({nome:'',sala:'',catequistaIds:[],crismandoIds:[]});setEditId(null);}setBusca('');setShowForm(true);};
   const togCat=id=>setForm(f=>({...f,catequistaIds:f.catequistaIds.includes(id)?f.catequistaIds.filter(x=>x!==id):[...f.catequistaIds,id]}));
@@ -31,7 +31,7 @@ export default function Turmas() {
           </div>
           {isOpen&&<div className="border-t border-gray-100 px-4 py-4 bg-gray-50">
             {membros.length===0?<p className="text-sm text-gray-400">Nenhum crismando vinculado.</p>:<div className="grid grid-cols-1 sm:grid-cols-2 gap-2">{membros.map(m=><div key={m.id} className="flex items-center gap-2 bg-white rounded-lg px-3 py-2 text-sm border border-gray-100"><div className="w-7 h-7 rounded-full bg-navy-100 flex items-center justify-center text-xs font-bold text-navy-700">{m.nome[0].toUpperCase()}</div><span className="truncate">{m.nome}</span></div>)}</div>}
-            {isCoordenacao&&<div className="flex gap-2 mt-4"><button onClick={()=>openForm(t)} className="btn-secondary text-xs py-1.5 px-3"><Edit2 size={13}/>Editar</button><button onClick={async()=>{if(confirm('Excluir?'))await deleteDoc(doc(db,'turmas',t.id));}} className="btn-danger text-xs py-1.5 px-3"><Trash2 size={13}/>Excluir</button></div>}
+            {isCoordenacao&&<div className="flex gap-2 mt-4"><button onClick={()=>openForm(t)} className="btn-secondary text-xs py-1.5 px-3"><Edit2 size={13}/>Editar</button><button onClick={async()=>{if(confirm('Desativar turma? O histórico será preservado.'))await updateDoc(doc(db,'turmas',t.id),{ativo:false,desativadoEm:serverTimestamp(),desativadoPor:user.uid});}} className="btn-danger text-xs py-1.5 px-3"><Trash2 size={13}/>Desativar</button></div>}
           </div>}
         </div>);
       })}</div>

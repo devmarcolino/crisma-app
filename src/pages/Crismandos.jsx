@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot, getDoc } from 'firebase/firestore';
+import { collection, addDoc, updateDoc, serverTimestamp, doc, onSnapshot, getDoc } from 'firebase/firestore';
 import { db } from '../firebase';
+import { normalizeSearch } from '../utils/search';
+import { cycleYearForEnrollment } from '../utils/cycle';
 import { useAuth } from '../contexts/AuthContext';
-import { Plus, Search, Edit2, Trash2, MessageCircle, ExternalLink, X, Check, FileText, ChevronDown, ChevronUp, Users, Filter, Download } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { Plus, Search, Edit2, Trash2, MessageCircle, ExternalLink, X, FileText, ChevronDown, ChevronUp, Users, Filter, Download } from 'lucide-react';
 
 const EMPTY = {
   nome:'', dataNascimento:'', telefone:'', nomePais:'', fichaUrl:'',
@@ -27,10 +28,8 @@ function whatsappUrl(tel, nome) {
 
 function CB({ label, checked, onChange, warn=false }) {
   return (
-    <label className="flex items-center gap-2 cursor-pointer select-none">
-      <div onClick={onChange} className={`w-5 h-5 rounded border-2 flex items-center justify-center transition-colors shrink-0 ${checked ? warn?'bg-amber-500 border-amber-500':'bg-navy-600 border-navy-600' : 'border-gray-300 bg-white'}`}>
-        {checked && <Check size={12} className="text-white"/>}
-      </div>
+    <label className="flex min-h-11 items-center gap-2 cursor-pointer select-none">
+      <input type="checkbox" checked={checked} onChange={onChange} className={`h-5 w-5 shrink-0 ${warn ? 'accent-amber-600' : 'accent-navy-600'}`}/>
       <span className="text-sm text-gray-700">{label}</span>
     </label>
   );
@@ -51,9 +50,10 @@ const FILTROS = [
 ];
 
 export default function Crismandos() {
-  const { isCoordenacao } = useAuth();
+  const { isCoordenacao, user } = useAuth();
   const [lista, setLista] = useState([]);
   const [busca, setBusca] = useState('');
+  const [page, setPage] = useState(1);
   const [filtro, setFiltro] = useState('todos');
   const [dataCorte, setDataCorte] = useState(null);
   const [showFiltros, setShowFiltros] = useState(false);
@@ -92,10 +92,14 @@ export default function Crismandos() {
     return true;
   };
 
+  const searchTerm = normalizeSearch(busca);
   const filtrados = lista.filter(c =>
     c.ativo!==false && aplicarFiltro(c) &&
-    (c.nome?.toLowerCase().includes(busca.toLowerCase()) || c.nomePais?.toLowerCase().includes(busca.toLowerCase()))
+    (normalizeSearch(c.nome).includes(searchTerm) || normalizeSearch(c.nomePais).includes(searchTerm))
   );
+  const pageCount = Math.max(1, Math.ceil(filtrados.length / 20));
+  const currentPage = Math.min(page, pageCount);
+  const visibleRows = filtrados.slice((currentPage - 1) * 20, currentPage * 20);
 
   const openForm = (c=null) => { setForm(c?{...EMPTY,...c}:EMPTY); setEditId(c?.id||null); setShowForm(true); };
   const tog = f => setForm(p=>({...p,[f]:!p[f]}));
@@ -106,7 +110,7 @@ export default function Crismandos() {
     try {
       const data = {...form, telefone:form.telefone.replace(/\D/g,'')};
       if (editId) await updateDoc(doc(db,'crismandos',editId), data);
-      else await addDoc(collection(db,'crismandos'), {...data, dataCadastro:new Date().toISOString()});
+      else { const dataCadastro = new Date().toISOString(); await addDoc(collection(db,'crismandos'), {...data, dataCadastro, cicloAno:cycleYearForEnrollment(dataCadastro,dataCorte)}); }
       setShowForm(false);
     } finally { setSaving(false); }
   };
@@ -114,7 +118,8 @@ export default function Crismandos() {
   const docOk = c => [c.batismo,c.primeiraComunhao,c.docsPadrinhos,c.comprovanteResidencia].filter(Boolean).length;
   const sacramentos = c => [c.sacramentoBatismo&&'Batismo',c.sacramentoPrimeiraComunhao&&'1ª Comunhão',c.sacramentoCrisma&&'Crisma'].filter(Boolean).join(', ');
 
-  const exportarXLS = () => {
+  const exportarXLS = async () => {
+    const XLSX = await import('xlsx');
     const dados = filtrados.map((c,i) => ({
       'Nº': i+1,
       'Nome': c.nome,
@@ -159,7 +164,7 @@ export default function Crismandos() {
         <div className="flex gap-2">
           <div className="relative flex-1">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"/>
-            <input value={busca} onChange={e=>setBusca(e.target.value)} placeholder="Buscar por nome ou pais..." className="input-field pl-9"/>
+            <input value={busca} onChange={e=>{setBusca(e.target.value);setPage(1);}} placeholder="Buscar por nome ou pais..." aria-label="Buscar por nome ou responsáveis" className="input-field pl-9"/>
           </div>
           <button onClick={()=>setShowFiltros(!showFiltros)}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg border text-sm font-medium transition-colors ${filtro!=='todos'?'bg-navy-600 text-white border-navy-600':'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}>
@@ -170,7 +175,7 @@ export default function Crismandos() {
         {showFiltros && (
           <div className="card p-3 grid grid-cols-2 sm:grid-cols-3 gap-2">
             {FILTROS.map(f=>(
-              <button key={f.id} onClick={()=>{setFiltro(f.id);setShowFiltros(false);}}
+              <button key={f.id} onClick={()=>{setFiltro(f.id);setPage(1);setShowFiltros(false);}}
                 className={`text-left px-3 py-2 rounded-lg text-xs font-medium transition-colors ${filtro===f.id?'bg-navy-600 text-white':'bg-gray-50 text-gray-700 hover:bg-navy-50 hover:text-navy-700'}`}>
                 {f.label}
               </button>
@@ -198,11 +203,11 @@ export default function Crismandos() {
           </div>
         )}
 
-        {filtrados.map(c=>{
+        {visibleRows.map(c=>{
           const ok=docOk(c); const isOpen=expandido===c.id; const tel=c.telefone?.replace(/\D/g,''); const sacr=sacramentos(c);
           return (
             <div key={c.id} className="card p-0 overflow-hidden">
-              <div className="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-gray-50" onClick={()=>setExpandido(isOpen?null:c.id)}>
+              <button type="button" aria-expanded={isOpen} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left hover:bg-gray-50" onClick={()=>setExpandido(isOpen?null:c.id)}>
                 <div className="w-9 h-9 rounded-full bg-navy-100 flex items-center justify-center shrink-0 text-sm font-semibold text-navy-700">{c.nome[0].toUpperCase()}</div>
                 <div className="flex-1 min-w-0">
                   <p className="font-medium text-navy-800 text-sm">{c.nome}</p>
@@ -213,7 +218,7 @@ export default function Crismandos() {
                   {!c.lgpdAssinado && <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-700">LGPD</span>}
                   {isOpen?<ChevronUp size={14} className="text-gray-400"/>:<ChevronDown size={14} className="text-gray-400"/>}
                 </div>
-              </div>
+              </button>
 
               {isOpen && (
                 <div className="border-t border-gray-100 px-4 py-4 bg-gray-50 space-y-4">
@@ -236,7 +241,7 @@ export default function Crismandos() {
                     {tel && <a href={whatsappUrl(tel,c.nome)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 px-3 py-1.5 bg-green-500 hover:bg-green-600 text-white text-xs font-medium rounded-lg transition-colors"><MessageCircle size={13}/>WhatsApp</a>}
                     {isCoordenacao && <>
                       <button onClick={()=>openForm(c)} className="btn-secondary text-xs py-1.5 px-3"><Edit2 size={13}/>Editar</button>
-                      <button onClick={()=>setConfirmDelete(c.id)} className="btn-danger text-xs py-1.5 px-3"><Trash2 size={13}/>Excluir</button>
+                      <button onClick={()=>setConfirmDelete(c.id)} className="btn-danger text-xs py-1.5 px-3"><Trash2 size={13}/>Desativar</button>
                     </>}
                   </div>
                 </div>
@@ -245,6 +250,7 @@ export default function Crismandos() {
           );
         })}
       </div>
+      {filtrados.length>20&&<nav aria-label="Páginas de crismandos" className="flex items-center justify-between gap-2 text-sm"><button type="button" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)} className="btn-secondary min-h-11 disabled:opacity-50">Anterior</button><span className="text-gray-600">Página {currentPage} de {pageCount}</span><button type="button" disabled={currentPage===pageCount} onClick={()=>setPage(currentPage+1)} className="btn-secondary min-h-11 disabled:opacity-50">Próxima</button></nav>}
 
       {/* Modal Form */}
       {showForm && (
@@ -294,11 +300,11 @@ export default function Crismandos() {
       {confirmDelete && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <div className="bg-white rounded-xl shadow-xl p-6 max-w-sm w-full">
-            <h3 className="font-bold text-gray-800 mb-2">Confirmar exclusão</h3>
-            <p className="text-gray-500 text-sm mb-5">Esta ação não pode ser desfeita.</p>
+            <h3 className="font-bold text-gray-800 mb-2">Desativar crismando?</h3>
+            <p className="text-gray-500 text-sm mb-5">O cadastro sairá das listas, mas o histórico será preservado.</p>
             <div className="flex gap-2 justify-end">
               <button onClick={()=>setConfirmDelete(null)} className="btn-secondary">Cancelar</button>
-              <button onClick={async()=>{await deleteDoc(doc(db,'crismandos',confirmDelete));setConfirmDelete(null);}} className="btn-danger">Excluir</button>
+              <button onClick={async()=>{await updateDoc(doc(db,'crismandos',confirmDelete),{ativo:false,desativadoEm:serverTimestamp(),desativadoPor:user.uid});setConfirmDelete(null);}} className="btn-danger">Desativar</button>
             </div>
           </div>
         </div>

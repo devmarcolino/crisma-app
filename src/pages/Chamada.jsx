@@ -1,9 +1,9 @@
-import { useEffect, useState, useCallback } from 'react';
-import { collection, onSnapshot, getDocs, query, where, setDoc, doc } from 'firebase/firestore';
+import { useEffect, useRef, useState } from 'react';
+import { collection, onSnapshot, getDocs, query, where, writeBatch, doc, documentId } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { Printer, ClipboardList, MessageCircle, Save, Download } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import { escapeHtml } from '../utils/escapeHtml';
 
 function whatsappUrl(tel, nome) {
   const num = tel.replace(/\D/g, '');
@@ -37,6 +37,10 @@ function fmtDataLonga(iso) {
 
 const LINHAS_POR_PAGINA = 25;
 
+function localDateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
 // Gera HTML puro para impressão — abre em janela nova como um recibo real
 function gerarHTMLImpressao({ turma, membros, domingos, presencas, dataInicio, dataFim }) {
   const catNomes = turma?.catequistasNomes?.join(', ') || turma?.catequistaNome || '—';
@@ -65,7 +69,7 @@ function gerarHTMLImpressao({ turma, membros, domingos, presencas, dataInicio, d
         return `<td style="border:1px solid #ccc;text-align:center;width:${colWidth}px;background:${bgCell};color:${color};font-weight:bold;font-size:11px;">${s}</td>`;
       }).join('');
       return `<tr style="background:${bg};">
-        <td style="border:1px solid #ccc;padding:4px 6px;font-size:11px;white-space:nowrap;">${pi * LINHAS_POR_PAGINA + i + 1}. ${m.nome}</td>
+        <td style="border:1px solid #ccc;padding:4px 6px;font-size:11px;white-space:nowrap;">${pi * LINHAS_POR_PAGINA + i + 1}. ${escapeHtml(m.nome)}</td>
         ${colunas}
         <td style="border:1px solid #ccc;text-align:center;color:#15803d;font-weight:bold;font-size:11px;background:#f0fdf4;">${p || ''}</td>
         <td style="border:1px solid #ccc;text-align:center;color:#dc2626;font-weight:bold;font-size:11px;background:#fef2f2;">${f || ''}</td>
@@ -95,9 +99,9 @@ function gerarHTMLImpressao({ turma, membros, domingos, presencas, dataInicio, d
         <div style="font-size:16px;font-weight:bold;color:#1a3a5c;">Paróquia São João Clímaco</div>
         <div style="font-size:13px;font-weight:600;margin-top:3px;">Lista de Presença — Crisma</div>
         <div style="font-size:10px;color:#374151;margin-top:5px;">
-          Turma: <b>${turma?.nome || '—'}</b> &nbsp;|&nbsp;
-          Sala: <b>${turma?.sala || '—'}</b> &nbsp;|&nbsp;
-          Catequista(s): <b>${catNomes}</b>
+          Turma: <b>${escapeHtml(turma?.nome || '—')}</b> &nbsp;|&nbsp;
+          Sala: <b>${escapeHtml(turma?.sala || '—')}</b> &nbsp;|&nbsp;
+          Catequista(s): <b>${escapeHtml(catNomes)}</b>
         </div>
         <div style="font-size:9px;color:#6b7280;margin-top:3px;">
           Período: ${fmtDataLonga(dataInicio)} a ${fmtDataLonga(dataFim)} · ${domingos.length} encontro${domingos.length !== 1 ? 's' : ''}
@@ -130,7 +134,7 @@ function gerarHTMLImpressao({ turma, membros, domingos, presencas, dataInicio, d
   return `<!DOCTYPE html>
 <html><head>
 <meta charset="UTF-8">
-<title>Lista de Presença — ${turma?.nome || 'Crisma'}</title>
+<title>Lista de Presença — ${escapeHtml(turma?.nome || 'Crisma')}</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { background: white; }
@@ -149,46 +153,77 @@ export default function Chamada() {
   const [turmaId, setTurmaId] = useState('');
   const [modo, setModo] = useState('digital');
 
-  const hoje = new Date().toISOString().slice(0, 10);
-  const em3meses = new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10);
-  const [dataInicio, setDataInicio] = useState(hoje);
-  const [dataFim, setDataFim] = useState(em3meses);
+  const [initialDates] = useState(() => { const start = new Date(); const end = new Date(start); end.setDate(end.getDate() + 90); return { start: localDateKey(start), end: localDateKey(end) }; });
+  const [dataInicio, setDataInicio] = useState(initialDates.start);
+  const [dataFim, setDataFim] = useState(initialDates.end);
 
   // presencas: { 'YYYY-MM-DD': { crismandoId: 'P'|'F' } }
   const [presencas, setPresencas] = useState({});
   const [salvando, setSalvando] = useState(false);
   const [salvo, setSalvo] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const [carregando, setCarregando] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const pendingChanges = useRef(new Map());
 
   useEffect(() => {
     const unsubT = onSnapshot(collection(db, 'turmas'), snap => {
-      const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const all = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(t => t.ativo !== false);
       setTurmas(isCoordenacao ? all : all.filter(t =>
         t.catequistaIds?.includes(user?.uid) || t.catequistaId === user?.uid
       ));
     });
-    const unsubC = onSnapshot(collection(db, 'crismandos'), snap =>
-      setCrismandos(snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => c.ativo !== false))
-    );
-    return () => { unsubT(); unsubC(); };
-  }, []);
+    return () => { unsubT(); };
+  }, [isCoordenacao, user?.uid]);
 
-  // Carrega todas as chamadas da turma de uma vez — sem depender do período
   useEffect(() => {
-    if (!turmaId) { setPresencas({}); return; }
+    const memberIds = turmas.find(t => t.id === turmaId)?.crismandoIds || [];
+    if (!turmaId || memberIds.length === 0) return;
+    let active = true;
+    const groups = [];
+    for (let offset = 0; offset < memberIds.length; offset += 30) groups.push(memberIds.slice(offset, offset + 30));
+    Promise.all(groups.map(ids => getDocs(query(collection(db, 'crismandos'), where(documentId(), 'in', ids))))).then(results => {
+      if (active) setCrismandos(results.flatMap(result => result.docs.map(item => ({ id: item.id, ...item.data() }))).filter(member => member.ativo !== false));
+    }).catch(() => { if (active) setLoadError('Não foi possível carregar os crismandos da turma.'); });
+    return () => { active = false; };
+  }, [turmaId, turmas]);
+
+  // Consulta somente o intervalo visível da turma.
+  useEffect(() => {
+    if (!turmaId) return;
+    let active = true;
+    const startedAt = performance.now();
     setCarregando(true);
-    setPresencas({}); // limpa antes de carregar — evita dados misturados
-    getDocs(query(collection(db, 'chamadas'), where('turmaId', '==', turmaId))).then(snap => {
+    setLoadError('');
+    getDocs(query(collection(db, 'chamadas'), where('turmaId', '==', turmaId), where('data', '>=', dataInicio), where('data', '<=', dataFim))).then(snap => {
+      if (!active) return;
       const map = {};
       snap.docs.forEach(d => {
         const { data, crismandoId, status } = d.data();
         if (!map[data]) map[data] = {};
         map[data][crismandoId] = status;
       });
-      setPresencas(map);
+      setPresencas(previous => {
+        const next = { ...previous, ...map };
+        for (const [key, change] of pendingChanges.current) {
+          if (key.startsWith(`${turmaId}_`)) next[change.data] = { ...(next[change.data] || {}), [change.crismandoId]: previous[change.data]?.[change.crismandoId] || '' };
+        }
+        return next;
+      });
       setCarregando(false);
-    }).catch(() => setCarregando(false));
-  }, [turmaId]); // ← só recarrega quando TURMA muda, nunca quando período muda
+      performance.measure('crisma:chamada:carregar', { start: startedAt, end: performance.now() });
+    }).catch(() => { if (active) { setCarregando(false); setLoadError('Não foi possível carregar a chamada. Selecione a turma novamente.'); } });
+    return () => { active = false; };
+  }, [turmaId, dataInicio, dataFim]);
+
+  const selectTurma = nextId => {
+    pendingChanges.current.clear();
+    setPresencas({});
+    setCrismandos([]);
+    setLoadError('');
+    setCarregando(Boolean(nextId));
+    setTurmaId(nextId);
+  };
 
   const turmaAtual = turmas.find(t => t.id === turmaId);
   const membros = crismandos
@@ -201,6 +236,8 @@ export default function Chamada() {
   const marcar = (data, crismandoId, statusAtual) => {
     // Ciclo: vazio → P → F → vazio
     const proximo = statusAtual === 'P' ? 'F' : statusAtual === 'F' ? '' : 'P';
+    pendingChanges.current.set(`${turmaId}_${data}_${crismandoId}`, { data, crismandoId });
+    setSalvo(false);
     setPresencas(p => ({
       ...p,
       [data]: { ...(p[data] || {}), [crismandoId]: proximo }
@@ -209,26 +246,35 @@ export default function Chamada() {
 
   const salvarTudo = async () => {
     if (!turmaId) return;
+    const startedAt = performance.now();
     setSalvando(true);
+    setSaveError('');
     try {
-      const promises = [];
-      for (const data of domingos) {
-        for (const m of membros) {
-          const status = presencas[data]?.[m.id] ?? '';
-          // Salva P e F — vazio deleta o registro (ou apenas não salva)
-          const docId = `${turmaId}_${data}_${m.id}`;
+      const changes = [...pendingChanges.current.entries()];
+      const memberById = new Map(membros.map(member => [member.id, member]));
+      for (let offset = 0; offset < changes.length; offset += 450) {
+        const chunk = changes.slice(offset, offset + 450);
+        const batch = writeBatch(db);
+        for (const [docId, { data, crismandoId }] of chunk) {
+          const reference = doc(db, 'chamadas', docId);
+          const status = presencas[data]?.[crismandoId] || '';
           if (status === 'P' || status === 'F') {
-            promises.push(setDoc(doc(db, 'chamadas', docId), {
-              turmaId, data, crismandoId: m.id, crismandoNome: m.nome,
-              status, turmaAula: turmaAtual?.nome || '',
-              registradoEm: new Date().toISOString(),
-            }));
+            batch.set(reference, {
+              turmaId, data, crismandoId, crismandoNome: memberById.get(crismandoId)?.nome || '',
+              status, turmaAula: turmaAtual?.nome || '', registradoEm: new Date().toISOString(),
+            });
+          } else {
+            batch.delete(reference);
           }
         }
+        await batch.commit();
+        for (const [docId] of chunk) pendingChanges.current.delete(docId);
       }
-      await Promise.all(promises);
       setSalvo(true);
+      performance.measure('crisma:chamada:salvar', { start: startedAt, end: performance.now() });
       setTimeout(() => setSalvo(false), 3000);
+    } catch {
+      setSaveError('Não foi possível salvar toda a chamada. Tente novamente; as alterações pendentes continuam nesta tela.');
     } finally { setSalvando(false); }
   };
 
@@ -252,8 +298,9 @@ export default function Chamada() {
   };
 
   // Exportar chamada para XLS
-  const exportarChamadaXLS = () => {
+  const exportarChamadaXLS = async () => {
     if (!turmaId || membros.length === 0) return alert('Selecione uma turma com alunos.');
+    const XLSX = await import('xlsx');
     const cabecalho = ['Nº', 'Nome', ...domingos.map(fmtData), 'Total P', 'Total F', '% Presença'];
     const linhas = membros.map((m, i) => {
       const { p, f } = statsAluno(m.id);
@@ -279,7 +326,7 @@ export default function Chamada() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Turma</label>
-            <select value={turmaId} onChange={e => setTurmaId(e.target.value)} className="input-field">
+            <select value={turmaId} onChange={e => selectTurma(e.target.value)} className="input-field">
               <option value="">Selecionar turma...</option>
               {turmas.map(t => <option key={t.id} value={t.id}>{t.nome} — {t.sala}</option>)}
             </select>
@@ -317,6 +364,7 @@ export default function Chamada() {
           <p className="text-gray-400">Selecione uma turma para ver a tabela de chamada.</p>
         </div>
       )}
+      {loadError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{loadError}</p>}
 
       {/* MODO DIGITAL */}
       {turmaId && modo === 'digital' && (
@@ -367,6 +415,7 @@ export default function Chamada() {
                                 <td key={d} className="border-r border-gray-100 text-center p-1">
                                   <button
                                     onClick={() => marcar(d, m.id, status)}
+                                    disabled={salvando || carregando}
                                     className={`w-9 h-7 rounded text-xs font-bold transition-colors ${
                                       status === 'P' ? 'bg-green-500 text-white' :
                                       status === 'F' ? 'bg-red-400 text-white' :
@@ -397,6 +446,7 @@ export default function Chamada() {
                   </button>
                 </div>
               </div>
+              {saveError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{saveError}</p>}
             </>
           )}
         </div>
