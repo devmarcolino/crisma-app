@@ -36,7 +36,7 @@ service cloud.firestore {
     }
     match /turmas/{id} {
       allow read: if active();
-      allow write: if coordinator();
+      allow write: if false;
     }
     match /chamadas/{id} {
       allow read: if coordinator() || (active() && assigned(resource.data.turmaId));
@@ -55,6 +55,12 @@ service cloud.firestore {
     match /feriadosLocais/{id} {
       allow read: if active();
       allow write: if coordinator();
+    }
+    match /solenidades/{id} {
+      allow read: if active();
+      allow write: if coordinator() && request.resource.data.keys().hasOnly(['date', 'name', 'preceito', 'updatedAt', 'updatedBy'])
+        && request.resource.data.date == id && request.resource.data.name is string
+        && request.resource.data.preceito is bool && request.resource.data.updatedBy == request.auth.uid;
     }
     match /{document=**} { allow read, write: if false; }
   }

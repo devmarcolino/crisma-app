@@ -11,11 +11,13 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@romcal/calendar.brazil": "3.0.0-dev.148",
     "firebase": "^12.17.1",
     "lucide-react": "^1.32.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router-dom": "^7.18.2",
+    "romcal": "3.0.0-dev.148",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { isValidCycleDates } from '../utils/cycle';
 import { useAuth } from '../contexts/AuthContext';
 import AccessManagement from '../components/AccessManagement';
 import { Settings, Save, Calendar, Shield } from 'lucide-react';
+import { turmaAssignments } from '../utils/turmaLinks';
 
 export default function Configuracoes() {
   const { isCoordenacao } = useAuth();
@@ -12,10 +13,20 @@ export default function Configuracoes() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [catequistas, setCatequistas] = useState([]);
+  const [turmas, setTurmas] = useState([]);
   useEffect(() => {
     if (!isCoordenacao) return;
     getDoc(doc(db, 'config', 'geral')).then(snapshot => { if (snapshot.exists()) setForm(previous => ({ ...previous, ...snapshot.data() })); }).catch(() => setError('Não foi possível carregar as configurações.'));
   }, [isCoordenacao]);
+  useEffect(() => {
+    if (!isCoordenacao) return;
+    const stopUsers = onSnapshot(collection(db, 'users'), snapshot => setCatequistas(snapshot.docs.map(item => ({ id: item.id, ...item.data() })).filter(item => item.ativo !== false && item.role === 'catequista')));
+    const stopTurmas = onSnapshot(collection(db, 'turmas'), snapshot => setTurmas(snapshot.docs.map(item => ({ id: item.id, ...item.data() }))));
+    return () => { stopUsers(); stopTurmas(); };
+  }, [isCoordenacao]);
+  const assignments = turmaAssignments(turmas, 'catequista');
+  const unassigned = catequistas.filter(item => !assignments.has(item.id));
   if (!isCoordenacao) return <div className="p-6 text-center"><Shield size={40} className="mx-auto mb-3 text-gray-300"/><p className="text-gray-500">Acesso restrito à coordenação.</p></div>;
   const change = (key, value) => setForm(previous => ({ ...previous, [key]: value }));
   async function save(event) {
@@ -28,6 +39,7 @@ export default function Configuracoes() {
   }
   return <main className="mx-auto max-w-3xl space-y-6 p-4 sm:p-6">
     <h1 className="flex items-center gap-2 text-2xl font-bold text-navy-700"><Settings size={22}/>Configurações</h1>
+    {unassigned.length > 0 && <section className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"><h2 className="font-semibold">Catequistas sem turma ({unassigned.length})</h2><p className="mt-1">Vincule em Turmas: {unassigned.map(item => item.nome).join(', ')}.</p><a href="/turmas" className="mt-2 inline-block font-semibold underline">Abrir turmas</a></section>}
     <form onSubmit={save} className="card space-y-4">
       <h2 className="section-title mb-0 flex items-center gap-2"><Calendar size={18} className="text-gold-500"/>Ciclo da crisma</h2>
       <p className="text-sm text-gray-600">Defina as datas do ciclo atual e planeje o próximo.</p>

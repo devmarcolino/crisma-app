@@ -12,6 +12,7 @@ function fakeEnvironment() {
   const buckets = new Map();
   const users = new Map([['coord', { nome: 'Coordenação Fictícia', email: 'coord@example.test', role: 'coordenacao', ativo: true }], ['cat', { nome: 'Catequista Fictício', email: 'cat@example.test', role: 'catequista', ativo: true }]]);
   const auth = [];
+  const turmas = new Map([['first', { nome: 'Turma A', ativo: true, catequistaIds: ['cat'], crismandoIds: ['student-a'] }]]);
   const DB = { prepare(sql) {
     let args = [];
     return {
@@ -35,13 +36,16 @@ function fakeEnvironment() {
     if (endpoint.includes('oauth2.googleapis.com/token')) return response({ access_token: 'fake-service-token' });
     if (endpoint.includes('/v1/accounts:lookup')) return response({ users: [{ localId: JSON.parse(options.body).idToken === 'cat-token' ? 'cat' : 'coord', disabled: false }] });
     if (endpoint.includes('firestore.googleapis.com') && endpoint.includes('/documents/users?')) return response({ documents: [...users].map(([uid, user]) => ({ name: `projects/demo-crisma/databases/(default)/documents/users/${uid}`, fields: { role: { stringValue: user.role }, ativo: { booleanValue: user.ativo } } })) });
-    if (endpoint.includes('firestore.googleapis.com') && options.method === 'PATCH') { const uid = endpoint.split('/users/')[1].split('?')[0]; const fields = JSON.parse(options.body).fields; users.set(uid, { nome: fields.nome.stringValue, email: fields.email.stringValue, role: fields.role.stringValue, ativo: fields.ativo.booleanValue }); return response({}); }
+    if (endpoint.includes('firestore.googleapis.com') && endpoint.includes('/documents/turmas?')) return response({ documents: [...turmas].map(([id, turma]) => ({ name: `projects/demo-crisma/databases/(default)/documents/turmas/${id}`, fields: { ativo: { booleanValue: turma.ativo }, catequistaIds: { arrayValue: { values: turma.catequistaIds.map(stringValue => ({ stringValue })) } }, crismandoIds: { arrayValue: { values: turma.crismandoIds.map(stringValue => ({ stringValue })) } } } })) });
+    if (endpoint.includes('firestore.googleapis.com') && endpoint.includes('/documents/turmas/') && options.method === 'PATCH') { const id = endpoint.split('/turmas/')[1].split('?')[0]; const fields = JSON.parse(options.body).fields; turmas.set(id, { nome: fields.nome?.stringValue || turmas.get(id)?.nome, ativo: fields.ativo.booleanValue, catequistaIds: fields.catequistaIds?.arrayValue?.values.map(item => item.stringValue) || [], crismandoIds: fields.crismandoIds?.arrayValue?.values.map(item => item.stringValue) || [] }); return response({ name: `projects/demo-crisma/databases/(default)/documents/turmas/${id}` }); }
+    if (endpoint.includes('firestore.googleapis.com') && endpoint.endsWith('/documents/turmas') && options.method === 'POST') { const id = 'second'; const fields = JSON.parse(options.body).fields; turmas.set(id, { nome: fields.nome.stringValue, ativo: true, catequistaIds: fields.catequistaIds.arrayValue.values.map(item => item.stringValue), crismandoIds: fields.crismandoIds.arrayValue.values.map(item => item.stringValue) }); return response({ name: `projects/demo-crisma/databases/(default)/documents/turmas/${id}` }); }
+    if (endpoint.includes('firestore.googleapis.com') && endpoint.includes('/users/') && options.method === 'PATCH') { const uid = endpoint.split('/users/')[1].split('?')[0]; const fields = JSON.parse(options.body).fields; users.set(uid, { nome: fields.nome.stringValue, email: fields.email.stringValue, role: fields.role.stringValue, ativo: fields.ativo.booleanValue }); return response({}); }
     if (endpoint.includes('firestore.googleapis.com') && endpoint.includes('/users/')) { const uid = endpoint.split('/users/')[1]; const user = users.get(uid); if (!user) return response({}, 404); return response({ fields: { nome: { stringValue: user.nome }, email: { stringValue: user.email }, role: { stringValue: user.role }, ativo: { booleanValue: user.ativo } } }); }
     if (endpoint.includes('/accounts:update')) { auth.push(JSON.parse(options.body)); return response({}); }
     if (endpoint.endsWith('/accounts?key=demo-key')) { auth.push(JSON.parse(options.body)); return response({ localId: 'new-user' }); }
     return response({ error: { message: 'unexpected' } }, 500);
   };
-  return { env: { DB, GOOGLE_SERVICE_ACCOUNT_JSON: service, FIREBASE_PROJECT_ID: 'demo-crisma', FIREBASE_API_KEY: 'demo-key', APP_ORIGIN: 'https://example.test' }, fetchMock, users, auth, tokens };
+  return { env: { DB, GOOGLE_SERVICE_ACCOUNT_JSON: service, FIREBASE_PROJECT_ID: 'demo-crisma', FIREBASE_API_KEY: 'demo-key', APP_ORIGIN: 'https://example.test' }, fetchMock, users, auth, tokens, turmas };
 }
 
 async function call(env, path, data, credential = null) {
@@ -92,5 +96,20 @@ test('catequista não muda função e último coordenador não se rebaixa', asyn
     const last = await call(fake.env, '/user/manage', { uid: 'coord', action: 'role', role: 'catequista' }, 'coord-token');
     assert.equal(last.status, 400);
     assert.equal(fake.users.get('coord').role, 'coordenacao');
+  } finally { globalThis.fetch = original; }
+});
+
+test('turma rejeita vínculo duplicado e permite pessoa livre', async () => {
+  const fake = fakeEnvironment();
+  const original = globalThis.fetch;
+  globalThis.fetch = fake.fetchMock;
+  try {
+    const denied = await call(fake.env, '/turma/save', { nome: 'Turma B', sala: '', catequistaIds: ['cat'], crismandoIds: [] }, 'coord-token');
+    assert.equal(denied.status, 409);
+    const studentDenied = await call(fake.env, '/turma/save', { nome: 'Turma B', sala: '', catequistaIds: [], crismandoIds: ['student-a'] }, 'coord-token');
+    assert.equal(studentDenied.status, 409);
+    const accepted = await call(fake.env, '/turma/save', { nome: 'Turma B', sala: '', catequistaIds: ['coord'], crismandoIds: ['student-b'] }, 'coord-token');
+    assert.equal(accepted.status, 200);
+    assert.deepEqual(fake.turmas.get('second').crismandoIds, ['student-b']);
   } finally { globalThis.fetch = original; }
 });

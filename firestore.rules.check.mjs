@@ -30,12 +30,15 @@ test('coordenação lê e edita dados, mas perfil só muda pelo servidor', async
   await assertSucceeds(setDoc(doc(dbFor('coord'), 'crismandos', 'aluno-c'), { nome: 'Outro Aluno Fictício' }));
   await assertFails(updateDoc(doc(dbFor('coord'), 'users', 'cat'), { role: 'coordenacao' }));
   await assertFails(setDoc(doc(dbFor('coord'), 'surpresa', 'x'), { valor: 1 }));
+  await assertFails(setDoc(doc(dbFor('coord'), 'turmas', 'nova'), { nome: 'Turma direta' }));
+  await assertSucceeds(setDoc(doc(dbFor('coord'), 'solenidades', '2027-01-01'), { date: '2027-01-01', name: 'Maria, Mãe de Deus', preceito: true, updatedAt: '2026-12-15T12:00:00Z', updatedBy: 'coord' }));
 });
 test('catequista consulta, mas não edita crismandos nem configurações', async () => {
   await assertSucceeds(getDoc(doc(dbFor('cat'), 'crismandos', 'aluno-a')));
   await assertFails(updateDoc(doc(dbFor('cat'), 'crismandos', 'aluno-a'), { nome: 'Alterado' }));
   await assertFails(setDoc(doc(dbFor('cat'), 'config', 'geral'), { dataCorte: '2026-01-01' }));
   await assertFails(getDocs(collection(dbFor('cat'), 'users')));
+  await assertFails(setDoc(doc(dbFor('cat'), 'solenidades', '2027-01-01'), { date: '2027-01-01', name: 'Maria, Mãe de Deus', preceito: false, updatedAt: '2026-12-15T12:00:00Z', updatedBy: 'cat' }));
 });
 test('catequista registra somente a chamada da turma atribuída', async () => {
   await assertSucceeds(setDoc(doc(dbFor('cat'), 'chamadas', 'turma-a_2026-01-04_aluno-a'), { turmaId: 'turma-a', data: '2026-01-04', crismandoId: 'aluno-a', status: 'P' }));

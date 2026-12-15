@@ -69,3 +69,41 @@ export async function hasOtherCoordinator(env, uid, bearer) {
   } while (pageToken);
   return false;
 }
+
+const collectionUrl = env => `https://firestore.googleapis.com/v1/projects/${esc(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/turmas`;
+const parseTurma = item => ({
+  id: item.name.split('/').pop(),
+  ativo: item.fields?.ativo?.booleanValue !== false,
+  catequistaId: item.fields?.catequistaId?.stringValue || '',
+  catequistaIds: (item.fields?.catequistaIds?.arrayValue?.values || []).map(value => value.stringValue),
+  crismandoIds: (item.fields?.crismandoIds?.arrayValue?.values || []).map(value => value.stringValue),
+});
+export async function listTurmas(env, bearer) {
+  const items = [];
+  let pageToken = '';
+  do {
+    const page = await requestJson(`${collectionUrl(env)}?pageSize=100${pageToken ? `&pageToken=${esc(pageToken)}` : ''}`, 'GET', undefined, bearer);
+    items.push(...(page.documents || []).map(parseTurma));
+    pageToken = page.nextPageToken || '';
+  } while (pageToken);
+  return items;
+}
+export async function writeTurma(env, id, data, bearer) {
+  const fields = {
+    nome: value(data.nome), sala: value(data.sala),
+    catequistaIds: { arrayValue: { values: data.catequistaIds.map(value) } },
+    crismandoIds: { arrayValue: { values: data.crismandoIds.map(value) } },
+    catequistasNomes: { arrayValue: { values: data.catequistasNomes.map(value) } },
+    catequistaNome: value(data.catequistasNomes.join(', ')),
+    ativo: { booleanValue: true },
+    updatedAt: value(new Date().toISOString()),
+  };
+  const mask = [...Object.keys(fields), 'catequistaId'].map(key => `updateMask.fieldPaths=${esc(key)}`).join('&');
+  const target = id ? `${collectionUrl(env)}/${esc(id)}` : collectionUrl(env);
+  return requestJson(id ? `${target}?${mask}` : target, id ? 'PATCH' : 'POST', { fields }, bearer);
+}
+export async function disableTurma(env, id, actorUid, bearer) {
+  const fields = { ativo: { booleanValue: false }, desativadoEm: value(new Date().toISOString()), desativadoPor: value(actorUid) };
+  const mask = Object.keys(fields).map(key => `updateMask.fieldPaths=${esc(key)}`).join('&');
+  await requestJson(`${collectionUrl(env)}/${esc(id)}?${mask}`, 'PATCH', { fields }, bearer);
+}

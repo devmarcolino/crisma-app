@@ -1,26 +1,34 @@
 import { useEffect, useState } from 'react';
-import { collection, addDoc, updateDoc, serverTimestamp, doc, onSnapshot, getDocs } from 'firebase/firestore';
+import { collection, onSnapshot, getDocs } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { Plus, Edit2, Trash2, X, Users, BookOpen, ChevronDown, ChevronUp } from 'lucide-react';
+import { catequistaIds, turmaAssignments } from '../utils/turmaLinks';
+import { accessApi } from '../utils/accessApi';
 export default function Turmas() {
   const { isCoordenacao, user } = useAuth();
-  const [turmas,setTurmas]=useState([]); const [crismandos,setCrismandos]=useState([]); const [allUsers,setAllUsers]=useState([]); const [showForm,setShowForm]=useState(false); const [form,setForm]=useState({nome:'',sala:'',catequistaIds:[],crismandoIds:[]}); const [editId,setEditId]=useState(null); const [expandido,setExpandido]=useState(null); const [saving,setSaving]=useState(false); const [busca,setBusca]=useState('');
+  const [turmas,setTurmas]=useState([]); const [crismandos,setCrismandos]=useState([]); const [allUsers,setAllUsers]=useState([]); const [showForm,setShowForm]=useState(false); const [form,setForm]=useState({nome:'',sala:'',catequistaIds:[],crismandoIds:[]}); const [editId,setEditId]=useState(null); const [expandido,setExpandido]=useState(null); const [saving,setSaving]=useState(false); const [busca,setBusca]=useState(''); const [error,setError]=useState('');
   useEffect(()=>{
     const u1=onSnapshot(collection(db,'turmas'),snap=>setTurmas(snap.docs.map(d=>({id:d.id,...d.data()})).filter(t=>t.ativo!==false)));
     const u2=onSnapshot(collection(db,'crismandos'),snap=>setCrismandos(snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.ativo!==false)));
     if(isCoordenacao)getDocs(collection(db,'users')).then(snap=>setAllUsers(snap.docs.map(d=>({id:d.id,...d.data()}))));
     return()=>{u1();u2();};
   },[isCoordenacao]);
-  const vis=isCoordenacao?turmas:turmas.filter(t=>t.catequistaIds?.includes(user?.uid)||t.catequistaId===user?.uid);
-  const openForm=(t=null)=>{if(t){setForm({nome:t.nome||'',sala:t.sala||'',catequistaIds:t.catequistaIds||(t.catequistaId?[t.catequistaId]:[]),crismandoIds:t.crismandoIds||[]});setEditId(t.id);}else{setForm({nome:'',sala:'',catequistaIds:[],crismandoIds:[]});setEditId(null);}setBusca('');setShowForm(true);};
+  const vis=isCoordenacao?turmas:turmas.filter(t=>catequistaIds(t).includes(user?.uid));
+  const alunoAssignments = turmaAssignments(turmas, 'crismando');
+  const catAssignments = turmaAssignments(turmas, 'catequista');
+  const available = (id, links, selected = []) => selected.includes(id) || !links.get(id)?.some(t => t.id !== editId);
+  const conflicts = [...alunoAssignments.values(), ...catAssignments.values()].filter(items => items.length > 1).length;
+  const openForm=(t=null)=>{if(t){setForm({nome:t.nome||'',sala:t.sala||'',catequistaIds:catequistaIds(t),crismandoIds:t.crismandoIds||[]});setEditId(t.id);}else{setForm({nome:'',sala:'',catequistaIds:[],crismandoIds:[]});setEditId(null);}setBusca('');setError('');setShowForm(true);};
   const togCat=id=>setForm(f=>({...f,catequistaIds:f.catequistaIds.includes(id)?f.catequistaIds.filter(x=>x!==id):[...f.catequistaIds,id]}));
   const togAluno=id=>setForm(f=>({...f,crismandoIds:f.crismandoIds.includes(id)?f.crismandoIds.filter(x=>x!==id):[...f.crismandoIds,id]}));
-  const handleSave=async()=>{if(!form.nome.trim())return alert('Nome obrigatório.');setSaving(true);try{const catNomes=form.catequistaIds.map(id=>allUsers.find(u=>u.id===id)?.nome).filter(Boolean);const data={...form,catequistasNomes:catNomes,catequistaNome:catNomes.join(', ')};if(editId)await updateDoc(doc(db,'turmas',editId),data);else await addDoc(collection(db,'turmas'),data);setShowForm(false);}finally{setSaving(false);}};
-  const filtAlunos=crismandos.filter(c=>c.nome.toLowerCase().includes(busca.toLowerCase()));
+  const handleSave=async()=>{if(!form.nome.trim()){setError('Informe o nome da turma.');return;}setSaving(true);setError('');try{await accessApi('/turma/save',{id:editId,...form});setShowForm(false);}catch(cause){setError(cause.message);}finally{setSaving(false);}};
+  const filtAlunos=crismandos.filter(c=>available(c.id,alunoAssignments,form.crismandoIds) && c.nome.toLowerCase().includes(busca.toLowerCase()));
   return (
     <div className="p-6 max-w-4xl mx-auto space-y-5">
       <div className="flex items-center justify-between"><h1 className="text-2xl font-bold text-navy-700">Turmas</h1>{isCoordenacao&&<button onClick={()=>openForm()} className="btn-primary"><Plus size={16}/>Nova Turma</button>}</div>
+      {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {isCoordenacao && conflicts > 0 && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Há {conflicts} vínculo{conflicts !== 1 ? 's' : ''} em mais de uma turma. Revise as turmas existentes; nenhum cadastro foi alterado automaticamente.</p>}
       {vis.length===0&&<div className="card text-center py-12"><BookOpen size={36} className="text-gray-300 mx-auto mb-2"/><p className="text-gray-400">Nenhuma turma.</p></div>}
       <div className="space-y-3">{vis.map(t=>{const membros=crismandos.filter(c=>t.crismandoIds?.includes(c.id));const isOpen=expandido===t.id;const nomes=t.catequistasNomes?.join(', ')||t.catequistaNome||'—';return(
         <div key={t.id} className="card p-0 overflow-hidden">
@@ -31,17 +39,18 @@ export default function Turmas() {
           </div>
           {isOpen&&<div className="border-t border-gray-100 px-4 py-4 bg-gray-50">
             {membros.length===0?<p className="text-sm text-gray-400">Nenhum crismando vinculado.</p>:<div className="grid grid-cols-1 sm:grid-cols-2 gap-2">{membros.map(m=><div key={m.id} className="flex items-center gap-2 bg-white rounded-lg px-3 py-2 text-sm border border-gray-100"><div className="w-7 h-7 rounded-full bg-navy-100 flex items-center justify-center text-xs font-bold text-navy-700">{m.nome[0].toUpperCase()}</div><span className="truncate">{m.nome}</span></div>)}</div>}
-            {isCoordenacao&&<div className="flex gap-2 mt-4"><button onClick={()=>openForm(t)} className="btn-secondary text-xs py-1.5 px-3"><Edit2 size={13}/>Editar</button><button onClick={async()=>{if(confirm('Desativar turma? O histórico será preservado.'))await updateDoc(doc(db,'turmas',t.id),{ativo:false,desativadoEm:serverTimestamp(),desativadoPor:user.uid});}} className="btn-danger text-xs py-1.5 px-3"><Trash2 size={13}/>Desativar</button></div>}
+            {isCoordenacao&&<div className="flex gap-2 mt-4"><button onClick={()=>openForm(t)} className="btn-secondary text-xs py-1.5 px-3"><Edit2 size={13}/>Editar</button><button onClick={async()=>{if(confirm('Desativar turma? O histórico será preservado.')){try{await accessApi('/turma/disable',{id:t.id});}catch(cause){setError(cause.message);}}}} className="btn-danger text-xs py-1.5 px-3"><Trash2 size={13}/>Desativar</button></div>}
           </div>}
         </div>);
       })}</div>
       {showForm&&<div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 overflow-y-auto"><div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg my-8">
         <div className="flex items-center justify-between px-6 py-4 border-b"><h2 className="font-bold text-navy-700">{editId?'Editar':'Nova'} Turma</h2><button onClick={()=>setShowForm(false)} className="text-gray-400"><X size={18}/></button></div>
         <div className="px-6 py-5 space-y-4">
+          {error && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
           <div><label className="block text-xs font-medium text-gray-600 mb-1">Nome *</label><input value={form.nome} onChange={e=>setForm({...form,nome:e.target.value})} className="input-field" placeholder="Ex: Turma Alfa"/></div>
           <div><label className="block text-xs font-medium text-gray-600 mb-1">Sala</label><input value={form.sala} onChange={e=>setForm({...form,sala:e.target.value})} className="input-field" placeholder="Ex: Sala 3"/></div>
           <div><label className="block text-xs font-medium text-gray-600 mb-2">Catequistas ({form.catequistaIds.length} selecionado{form.catequistaIds.length!==1?'s':''})</label>
-            <div className="border border-gray-200 rounded-lg divide-y max-h-36 overflow-y-auto">{allUsers.map(u=><label key={u.id} className="flex items-center gap-3 px-3 py-2 hover:bg-gray-50 cursor-pointer"><input type="checkbox" checked={form.catequistaIds.includes(u.id)} onChange={()=>togCat(u.id)} className="accent-navy-600"/><span className="text-sm flex-1">{u.nome}</span><span className={`text-xs px-1.5 py-0.5 rounded-full ${u.role==='coordenacao'?'bg-gold-100 text-gold-700':'bg-navy-100 text-navy-600'}`}>{u.role==='coordenacao'?'Coord.':'Cat.'}</span></label>)}</div>
+            <div className="border border-gray-200 rounded-lg divide-y max-h-36 overflow-y-auto">{allUsers.filter(u=>u.ativo !== false && available(u.id,catAssignments,form.catequistaIds)).map(u=><label key={u.id} className="flex items-center gap-3 px-3 py-2 hover:bg-gray-50 cursor-pointer"><input type="checkbox" checked={form.catequistaIds.includes(u.id)} onChange={()=>togCat(u.id)} className="accent-navy-600"/><span className="text-sm flex-1">{u.nome}</span><span className={`text-xs px-1.5 py-0.5 rounded-full ${u.role==='coordenacao'?'bg-gold-100 text-gold-700':'bg-navy-100 text-navy-600'}`}>{u.role==='coordenacao'?'Coord.':'Cat.'}</span></label>)}</div>
           </div>
           <div><label className="block text-xs font-medium text-gray-600 mb-2">Crismandos ({form.crismandoIds.length})</label>
             <input value={busca} onChange={e=>setBusca(e.target.value)} placeholder="Buscar..." className="input-field mb-2"/>

@@ -4,6 +4,7 @@ import { db } from '../firebase';
 import { normalizeSearch } from '../utils/search';
 import { cycleYearForEnrollment } from '../utils/cycle';
 import { useAuth } from '../contexts/AuthContext';
+import { turmaAssignments } from '../utils/turmaLinks';
 import { Plus, Search, Edit2, Trash2, MessageCircle, ExternalLink, X, FileText, ChevronDown, ChevronUp, Users, Filter, Download } from 'lucide-react';
 
 const EMPTY = {
@@ -47,11 +48,13 @@ const FILTROS = [
   { id:'sacr_comunhao',    label:'Fará 1ª Comunhão' },
   { id:'sacr_crisma',      label:'Fará Crisma' },
   { id:'docs_incompletos', label:'Documentação incompleta' },
+  { id:'sem_turma', label:'Sem turma' },
 ];
 
 export default function Crismandos() {
   const { isCoordenacao, user } = useAuth();
   const [lista, setLista] = useState([]);
+  const [turmas, setTurmas] = useState([]);
   const [busca, setBusca] = useState('');
   const [page, setPage] = useState(1);
   const [filtro, setFiltro] = useState('todos');
@@ -68,11 +71,15 @@ export default function Crismandos() {
     const unsub = onSnapshot(collection(db,'crismandos'), snap =>
       setLista(snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.nome.localeCompare(b.nome)))
     );
+    const unsubTurmas = onSnapshot(collection(db,'turmas'), snap => setTurmas(snap.docs.map(d => ({ id:d.id, ...d.data() }))));
     getDoc(doc(db,'config','geral')).then(snap => {
       if (snap.exists()&&snap.data().dataCorte) setDataCorte(snap.data().dataCorte);
     });
-    return unsub;
+    return () => { unsub(); unsubTurmas(); };
   }, []);
+
+  const assignments = turmaAssignments(turmas, 'crismando');
+  const unassignedCount = lista.filter(c => c.ativo !== false && !assignments.has(c.id)).length;
 
   const aplicarFiltro = (c) => {
     if (filtro==='todos') return true;
@@ -89,6 +96,7 @@ export default function Crismandos() {
     if (filtro==='sacr_comunhao') return !!c.sacramentoPrimeiraComunhao;
     if (filtro==='sacr_crisma') return !!c.sacramentoCrisma;
     if (filtro==='docs_incompletos') return [c.batismo,c.primeiraComunhao,c.docsPadrinhos,c.comprovanteResidencia].some(v=>!v);
+    if (filtro==='sem_turma') return !assignments.has(c.id);
     return true;
   };
 
@@ -159,6 +167,8 @@ export default function Crismandos() {
         </div>
       </div>
 
+      {isCoordenacao && unassignedCount > 0 && <button type="button" onClick={() => { setFiltro('sem_turma'); setPage(1); }} className="w-full rounded-xl border border-amber-300 bg-amber-50 p-3 text-left text-sm font-medium text-amber-900 hover:bg-amber-100">{unassignedCount} crismando{unassignedCount !== 1 ? 's' : ''} sem turma. Toque para conferir.</button>}
+
       {/* Busca + Filtro */}
       <div className="space-y-2">
         <div className="flex gap-2">
@@ -211,7 +221,7 @@ export default function Crismandos() {
                 <div className="w-9 h-9 rounded-full bg-navy-100 flex items-center justify-center shrink-0 text-sm font-semibold text-navy-700">{c.nome[0].toUpperCase()}</div>
                 <div className="flex-1 min-w-0">
                   <p className="font-medium text-navy-800 text-sm">{c.nome}</p>
-                  <p className="text-xs text-gray-500 truncate">{c.nomePais||'—'}</p>
+                  <p className="text-xs text-gray-500 truncate">{assignments.get(c.id)?.map(t => t.nome).join(', ') || 'Sem turma'} · {c.nomePais||'—'}</p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${ok===4?'bg-green-100 text-green-700':ok>0?'bg-yellow-100 text-yellow-700':'bg-red-100 text-red-700'}`}>Docs {ok}/4</span>

@@ -5,6 +5,7 @@ import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { dateKey, monthCells, monthLabel, SCHEDULE_TYPES } from '../utils/calendar';
 import { loadHolidays } from '../utils/holidays';
+import { loadSolemnities } from '../utils/solemnities';
 
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const EMPTY_MEETING = { hasMeeting: true, theme: '', suggestion: '', notes: '' };
@@ -66,7 +67,7 @@ function downloadMonthPng({ year, month, type, meetings, holidays }) {
     const sectionY = 350 + rows * 145;
     ctx.fillStyle = '#92400e';
     ctx.font = '600 23px Inter, Arial, sans-serif';
-    ctx.fillText('Feriados e datas especiais', 64, sectionY);
+    ctx.fillText('Feriados e solenidades', 64, sectionY);
     holidays.forEach((item, index) => {
       const x = 64 + (index % 2) * 544;
       const y = sectionY + 48 + Math.floor(index / 2) * 100;
@@ -78,7 +79,8 @@ function downloadMonthPng({ year, month, type, meetings, holidays }) {
       ctx.font = '700 23px Inter, Arial, sans-serif';
       ctx.fillText(formatDay(item.date), x + 22, y + 12);
       ctx.font = '400 18px Inter, Arial, sans-serif';
-      let name = item.name;
+      const sunday = new Date(`${item.date}T12:00:00`).getDay() === 0;
+      let name = `${item.name}${sunday ? ' • domingo' : ''}${item.preceito ? ' • Missa de preceito' : ''}`;
       while (ctx.measureText(name).width > 470 && name.length > 1) name = `${name.slice(0, -2)}…`;
       ctx.fillText(name, x + 22, y + 43);
     });
@@ -90,13 +92,15 @@ function downloadMonthPng({ year, month, type, meetings, holidays }) {
 }
 
 export default function Cronograma() {
-  const { isCoordenacao } = useAuth();
+  const { isCoordenacao, user } = useAuth();
   const today = new Date();
   const [view, setView] = useState({ year: today.getFullYear(), month: today.getMonth() });
   const [typeId, setTypeId] = useState('padrao');
   const [meetings, setMeetings] = useState([]);
   const [holidays, setHolidays] = useState([]);
   const [localHolidays, setLocalHolidays] = useState([]);
+  const [solemnities, setSolemnities] = useState([]);
+  const [precepts, setPrecepts] = useState([]);
   const [holidayStatus, setHolidayStatus] = useState('loading');
   const [selected, setSelected] = useState(null);
   const [form, setForm] = useState(EMPTY_MEETING);
@@ -119,6 +123,16 @@ export default function Cronograma() {
     setLocalHolidays(snapshot.docs.map(item => ({ id: item.id, ...item.data() })));
   }, () => setError('Não foi possível carregar os feriados locais.')), []);
 
+  useEffect(() => onSnapshot(collection(db, 'solenidades'), snapshot => {
+    setPrecepts(snapshot.docs.map(item => ({ id: item.id, ...item.data() })));
+  }, () => setError('Não foi possível carregar as marcações de preceito.')), []);
+
+  useEffect(() => {
+    let active = true;
+    loadSolemnities(view.year).then(items => { if (active) setSolemnities(items); }).catch(() => { if (active) setError('Não foi possível carregar as solenidades.'); });
+    return () => { active = false; };
+  }, [view.year]);
+
   useEffect(() => {
     const controller = new AbortController();
     loadHolidays(view.year, controller.signal).then(({ items, fallback }) => {
@@ -130,9 +144,20 @@ export default function Cronograma() {
 
   const meetingByDate = new Map(meetings.filter(item => item.type === typeId).map(item => [item.date, item]));
   const holidayByDate = new Map([...holidays, ...localHolidays].map(item => [item.date, item]));
+  const solemnityByDate = new Map(solemnities.map(item => [item.date, item]));
+  const preceptByDate = new Map(precepts.map(item => [item.date, item]));
   const scheduled = meetings.filter(item => item.type === typeId && item.hasMeeting).sort((a, b) => a.date.localeCompare(b.date));
   const monthPrefix = `${view.year}-${String(view.month + 1).padStart(2, '0')}`;
   const monthHolidays = [...holidayByDate.values()].filter(item => item.date?.startsWith(monthPrefix)).sort((a, b) => a.date.localeCompare(b.date));
+  const monthSolemnities = solemnities.filter(item => item.date.startsWith(monthPrefix)).map(item => ({ ...item, preceito: preceptByDate.get(item.date)?.preceito === true }));
+  const pngEvents = [...monthHolidays, ...monthSolemnities].sort((a, b) => a.date.localeCompare(b.date));
+
+  const setPrecept = async (item, checked) => {
+    setSaving(true); setError('');
+    try { await setDoc(doc(db, 'solenidades', item.date), { date: item.date, name: item.name, preceito: checked, updatedAt: new Date().toISOString(), updatedBy: user.uid }); }
+    catch { setError('Não foi possível salvar a marcação de preceito.'); }
+    finally { setSaving(false); }
+  };
 
   const changeMonth = offset => {
     const next = new Date(view.year, view.month + offset, 1, 12);
@@ -174,7 +199,7 @@ export default function Cronograma() {
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div><h1 className="flex items-center gap-2 text-2xl font-bold text-navy-700"><CalendarDays size={25}/>Cronograma</h1><p className="mt-1 text-sm text-gray-600">Planeje os domingos e compartilhe os dias de encontro com as famílias.</p></div>
-        <button type="button" onClick={() => { try { downloadMonthPng({ year: view.year, month: view.month, type, meetings: scheduled, holidays: monthHolidays }); } catch (error) { setError(error.message); } }} className="btn-secondary min-h-11 text-sm"><Download size={17}/>Baixar PNG para os pais</button>
+        <button type="button" onClick={() => { try { downloadMonthPng({ year: view.year, month: view.month, type, meetings: scheduled, holidays: pngEvents }); } catch (error) { setError(error.message); } }} className="btn-secondary min-h-11 text-sm"><Download size={17}/>Baixar PNG para os pais</button>
       </div>
 
       <div role="tablist" aria-label="Tipo de cronograma" className="grid grid-cols-2 gap-2 rounded-xl bg-white p-1 shadow-sm">
@@ -192,19 +217,24 @@ export default function Cronograma() {
           if (!cell) return <div key={`empty-${index}`} aria-hidden="true"/>;
           const item = meetingByDate.get(cell.date);
           const holiday = holidayByDate.get(cell.date);
+          const solemnity = solemnityByDate.get(cell.date);
+          const preceito = preceptByDate.get(cell.date)?.preceito === true;
           const hasMeeting = item?.hasMeeting;
-          return <button key={cell.date} type="button" onClick={() => cell.sunday && openDay(cell.date)} disabled={!cell.sunday} aria-label={`${formatDay(cell.date)}${holiday ? `, feriado: ${holiday.name}` : ''}${hasMeeting ? ', com encontro' : ''}`} className={`relative flex min-h-16 flex-col rounded-lg border p-1.5 text-left transition-all sm:min-h-24 sm:p-2 ${holiday ? 'border-amber-300 bg-amber-50' : hasMeeting ? typeId === 'padrao' ? 'border-navy-300 bg-navy-50' : 'border-gold-300 bg-gold-50' : 'border-gray-100 bg-white'} ${cell.sunday ? 'cursor-pointer hover:-translate-y-0.5 hover:shadow-md' : 'cursor-default'} disabled:opacity-100`}>
+          return <button key={cell.date} type="button" onClick={() => cell.sunday && openDay(cell.date)} disabled={!cell.sunday} aria-label={`${formatDay(cell.date)}${holiday ? `, feriado: ${holiday.name}` : ''}${solemnity ? `, solenidade: ${solemnity.name}` : ''}${preceito ? ', missa de preceito confirmada' : ''}${hasMeeting ? ', com encontro' : ''}`} className={`relative flex min-h-16 flex-col rounded-lg border p-1.5 text-left transition-all sm:min-h-24 sm:p-2 ${holiday ? 'border-amber-300 bg-amber-50' : hasMeeting ? typeId === 'padrao' ? 'border-navy-300 bg-navy-50' : 'border-gold-300 bg-gold-50' : 'border-gray-100 bg-white'} ${cell.sunday ? 'cursor-pointer hover:-translate-y-0.5 hover:shadow-md' : 'cursor-default'} disabled:opacity-100`}>
             <span className={`text-sm font-semibold ${cell.sunday ? 'text-navy-800' : 'text-gray-600'}`}>{cell.day}</span>
             {holiday && <span title={holiday.name} className="mt-1 truncate text-[10px] font-semibold text-amber-800 sm:text-xs">Feriado</span>}
+            {solemnity && <span title={solemnity.name} className="mt-1 truncate text-[10px] font-semibold text-purple-800 sm:text-xs">{preceito ? 'Preceito' : 'Solenidade'}</span>}
             {hasMeeting && <span className={`mt-auto rounded px-1 py-0.5 text-[10px] font-semibold sm:text-xs ${typeId === 'padrao' ? 'bg-navy-600 text-white' : 'bg-gold-400 text-navy-900'}`}>Encontro</span>}
             {cell.sunday && !item && !holiday && <span className="mt-auto hidden text-[10px] text-gray-400 sm:block">{isCoordenacao ? 'Planejar' : 'Sem encontro'}</span>}
           </button>;
         })}</div>
-        <div className="mt-4 flex flex-wrap gap-4 text-xs text-gray-600"><span><i className="mr-1 inline-block h-3 w-3 rounded bg-amber-200"/>Feriado — sugestão de pausa</span><span><i className="mr-1 inline-block h-3 w-3 rounded" style={{ background: type.color }}/>Encontro programado</span></div>
+        <div className="mt-4 flex flex-wrap gap-4 text-xs text-gray-600"><span><i className="mr-1 inline-block h-3 w-3 rounded bg-amber-200"/>Feriado — sugestão de pausa</span><span>Solenidade litúrgica</span><span>Preceito confirmado pela coordenação</span><span><i className="mr-1 inline-block h-3 w-3 rounded" style={{ background: type.color }}/>Encontro programado</span></div>
         {holidayStatus === 'fallback' && <p className="mt-3 text-xs text-amber-800">Feriados externos indisponíveis. Exibindo a lista local de reserva.</p>}
       </section>
 
       <section className="card"><h2 className="section-title mb-3">Encontros do mês</h2>{scheduled.length ? <ul className="space-y-2">{scheduled.map(item => <li key={item.id}><button type="button" onClick={() => openDay(item.date)} className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border border-gray-100 px-3 py-2 text-left hover:bg-gray-50"><span className="font-semibold text-navy-700">{formatDay(item.date)}</span><span className="text-sm text-gray-600">Ver detalhes</span></button></li>)}</ul> : <p className="text-sm text-gray-500">Nenhum encontro programado neste mês.</p>}</section>
+
+      <section className="card"><h2 className="section-title mb-1">Solenidades do mês</h2><p className="mb-3 text-sm text-gray-600">Sugestões do calendário litúrgico brasileiro. A coordenação confirma quais datas têm missa de preceito na paróquia.</p>{monthSolemnities.length ? <ul className="space-y-2">{monthSolemnities.map(item => <li key={item.date} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-purple-50 px-3 py-2 text-sm"><span>{formatDay(item.date)} · {item.name}</span>{isCoordenacao ? <label className="flex min-h-11 items-center gap-2 font-medium"><input type="checkbox" checked={item.preceito} disabled={saving} onChange={event => setPrecept(item, event.target.checked)} className="h-5 w-5 accent-navy-600"/>Missa de preceito</label> : item.preceito && <span className="font-semibold text-purple-800">Missa de preceito</span>}</li>)}</ul> : <p className="text-sm text-gray-500">Nenhuma solenidade sugerida para este mês.</p>}</section>
 
       {isCoordenacao && <section className="card"><h2 className="section-title mb-1">Feriados locais</h2><p className="mb-4 text-sm text-gray-600">Adicione feriados municipais ou da paróquia. O destaque amarelo é apenas uma recomendação; você decide se haverá encontro.</p><form onSubmit={saveLocalHoliday} className="flex flex-wrap items-end gap-2"><label className="min-w-36 flex-1 text-sm">Data<input type="date" required value={localForm.date} onChange={event => setLocalForm({ ...localForm, date: event.target.value })} className="input-field mt-1"/></label><label className="min-w-48 flex-[2] text-sm">Nome<input required maxLength={80} value={localForm.name} onChange={event => setLocalForm({ ...localForm, name: event.target.value })} className="input-field mt-1"/></label><button disabled={saving} className="btn-primary min-h-11"><Plus size={16}/>Adicionar</button></form><ul className="mt-3 space-y-1">{localHolidays.filter(item => item.date?.startsWith(`${view.year}-${String(view.month + 1).padStart(2, '0')}`)).map(item => <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm"><span>{formatDay(item.date)} · {item.name}</span><button type="button" aria-label={`Remover feriado de ${formatDay(item.date)}`} onClick={async () => { if (window.confirm('Remover este feriado local?')) await deleteDoc(doc(db, 'feriadosLocais', item.id)); }} className="touch-target text-red-700"><Trash2 size={16}/></button></li>)}</ul></section>}
 

@@ -1,4 +1,4 @@
-import { accessToken, authAdmin, getProfile, putProfile, requireCoordinator, hasOtherCoordinator } from './google.js';
+import { accessToken, authAdmin, getProfile, putProfile, requireCoordinator, hasOtherCoordinator, listTurmas, writeTurma, disableTurma } from './google.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 const fail = (message, status = 400) => json({ error: message }, status);
@@ -85,6 +85,38 @@ async function manageUserLocked(env, actor, input, bearer) {
   return json({ ok: true });
 }
 
+const validId = id => /^[A-Za-z0-9_-]{1,128}$/.test(id);
+const validIds = ids => Array.isArray(ids) && ids.length <= 300 && ids.every(validId) && new Set(ids).size === ids.length;
+
+async function manageTurma(env, actor, input, bearer, disable) {
+  const holder = randomToken();
+  const lock = await env.DB.prepare("INSERT INTO management_lock (name,holder,expires_at) VALUES ('turmas',?,?) ON CONFLICT(name) DO UPDATE SET holder=excluded.holder,expires_at=excluded.expires_at WHERE management_lock.expires_at<?").bind(holder, clock() + 60, clock()).run();
+  if (lock.meta.changes !== 1) return fail('Outra turma está sendo salva. Tente novamente.', 409);
+  try {
+    const id = input.id == null ? null : String(input.id);
+    if (id !== null && !validId(id)) return fail('Turma inválida.');
+    const turmas = await listTurmas(env, bearer);
+    if (id && !turmas.some(item => item.id === id && item.ativo)) return fail('Turma não encontrada.', 404);
+    if (disable) {
+      if (!id) return fail('Turma inválida.');
+      await disableTurma(env, id, actor.uid, bearer);
+      return json({ ok: true });
+    }
+    const nome = String(input.nome || '').trim();
+    const sala = String(input.sala || '').trim();
+    const catequistaIds = input.catequistaIds;
+    const crismandoIds = input.crismandoIds;
+    if (nome.length < 2 || nome.length > 120 || sala.length > 100 || !validIds(catequistaIds) || !validIds(crismandoIds)) return fail('Revise os dados da turma.');
+    const others = turmas.filter(item => item.ativo && item.id !== id);
+    if (others.some(item => catequistaIds.some(uid => item.catequistaIds.includes(uid) || item.catequistaId === uid))) return fail('Um catequista já pertence a outra turma. Atualize a página.', 409);
+    if (others.some(item => crismandoIds.some(uid => item.crismandoIds.includes(uid)))) return fail('Um crismando já pertence a outra turma. Atualize a página.', 409);
+    const profiles = await Promise.all(catequistaIds.map(uid => getProfile(env, uid, bearer)));
+    if (profiles.some(profile => !profile?.ativo || !['catequista', 'coordenacao'].includes(profile.role))) return fail('Selecione apenas catequistas ativos.');
+    const result = await writeTurma(env, id, { nome, sala, catequistaIds, crismandoIds, catequistasNomes: profiles.map(profile => profile.nome) }, bearer);
+    return json({ ok: true, id: result.name?.split('/').pop() });
+  } finally { await env.DB.prepare("DELETE FROM management_lock WHERE name='turmas' AND holder=?").bind(holder).run(); }
+}
+
 export default {
   async scheduled(_event, env) {
     await env.DB.prepare('DELETE FROM rate_limits WHERE expires_at<?').bind(clock()).run();
@@ -103,7 +135,7 @@ export default {
     try {
       if ((path === '/invite/accept' || path === '/reset/accept') && await rateLimited(env, request, path)) return finish(fail('Muitas tentativas. Aguarde um minuto.', 429));
       const raw = request.method === 'POST' ? await request.text() : '{}';
-      if (raw.length > 4096) return finish(fail('Requisição muito grande.', 413));
+      if (raw.length > (path === '/turma/save' ? 64000 : 4096)) return finish(fail('Requisição muito grande.', 413));
       const input = JSON.parse(raw);
       const bearer = await accessToken(env);
       let response;
@@ -121,6 +153,8 @@ export default {
         } else if (path === '/invite/create') response = await createLink(env, 'invite', actor, input, bearer);
         else if (path === '/reset/create') response = await createLink(env, 'reset', actor, input, bearer);
         else if (path === '/user/manage') response = await manageUser(env, actor, input, bearer);
+        else if (path === '/turma/save') response = await manageTurma(env, actor, input, bearer, false);
+        else if (path === '/turma/disable') response = await manageTurma(env, actor, input, bearer, true);
         else response = fail('Rota não encontrada.', 404);
       }
       return finish(response);
