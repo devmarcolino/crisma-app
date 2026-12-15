@@ -2,6 +2,38 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@keyframes panel-in {
+  from { opacity: .6; transform: translateX(-12px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.mobile-panel { animation: panel-in 180ms ease-out both; }
+.mobile-scrim { animation: fade-in 180ms ease-out both; }
+.page-content { animation: page-in 240ms ease-out both; }
+.nav-item { transition: background-color 160ms ease, color 160ms ease, transform 160ms ease; }
+.nav-item:hover { transform: translateX(2px); }
+.card { transition: box-shadow 180ms ease, transform 180ms ease; }
+@media (hover: hover) { .card:hover { box-shadow: 0 8px 24px rgba(20, 45, 71, .08); } }
+.touch-target { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
+:focus-visible { outline: 3px solid #d2aa44; outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-panel, .mobile-scrim, .page-content { animation: none; }
+  .nav-item { transition: none; }
+  .nav-item:hover { transform: none; }
+  .card { transition: none; }
+}
 @layer components {
   .btn-primary{@apply bg-navy-600 hover:bg-navy-700 text-white font-medium px-4 py-2 rounded-lg transition-colors duration-200 flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed;}
   .btn-secondary{@apply bg-white hover:bg-gray-50 text-navy-600 border border-navy-200 font-medium px-4 py-2 rounded-lg transition-colors duration-200 flex items-center gap-2;}

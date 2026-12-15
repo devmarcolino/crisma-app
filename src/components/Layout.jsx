@@ -1,83 +1,83 @@
-import { useState } from 'react';
-import { NavLink, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { LayoutDashboard, Users, BookOpen, ClipboardList, MessageSquare, Settings, LogOut, Menu } from 'lucide-react';
+import { LayoutDashboard, Users, BookOpen, ClipboardList, MessageSquare, CalendarDays, Settings, LogOut, Menu, X } from 'lucide-react';
 
 const navItems = [
-  { to:'/dashboard',     label:'Dashboard',      icon:LayoutDashboard, roles:['catequista','coordenacao'] },
-  { to:'/crismandos',    label:'Crismandos',      icon:Users,           roles:['catequista','coordenacao'] },
-  { to:'/turmas',        label:'Turmas',          icon:BookOpen,        roles:['catequista','coordenacao'] },
-  { to:'/chamada',       label:'Chamada',         icon:ClipboardList,   roles:['catequista','coordenacao'] },
-  { to:'/avisos',        label:'Mural de Avisos', icon:MessageSquare,   roles:['catequista','coordenacao'] },
-  { to:'/configuracoes', label:'Configurações',   icon:Settings,        roles:['coordenacao'] },
+  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/crismandos', label: 'Crismandos', icon: Users },
+  { to: '/turmas', label: 'Turmas', icon: BookOpen },
+  { to: '/chamada', label: 'Chamada', icon: ClipboardList },
+  { to: '/avisos', label: 'Mural de Avisos', icon: MessageSquare },
+  { to: '/cronograma', label: 'Cronograma', icon: CalendarDays },
+  { to: '/configuracoes', label: 'Configurações', icon: Settings, coordinatorOnly: true },
 ];
+
+function Sidebar({ mobile, items, userProfile, isCoordenacao, onClose, onLogout }) {
+  return (
+    <aside id={mobile ? 'mobile-navigation' : undefined} className={`flex h-full flex-col bg-navy-700 text-white ${mobile ? 'w-[min(18rem,calc(100vw-3rem))] mobile-panel' : 'w-64'}`}>
+      <div className="flex items-center gap-3 border-b border-navy-600 px-5 py-4">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-gold-400 text-white" aria-hidden="true">✝</div>
+        <div className="min-w-0 flex-1"><p className="text-sm font-bold">Gestão de Crisma</p><p className="text-xs text-navy-300">São João Clímaco</p></div>
+        {mobile && <button type="button" onClick={onClose} aria-label="Fechar menu" className="touch-target rounded-lg text-navy-200 hover:bg-navy-600"><X size={20}/></button>}
+      </div>
+      <div className="border-b border-navy-600 px-5 py-3">
+        <p className="truncate text-sm font-medium">{userProfile?.nome || 'Usuário'}</p>
+        <p className="text-xs text-gold-300">{isCoordenacao ? 'Coordenação' : 'Catequista'}</p>
+      </div>
+      <nav aria-label="Navegação principal" className="flex-1 space-y-1 overflow-y-auto px-3 py-3">
+        {items.map(({ to, label, icon: Icon }) => (
+          <NavLink key={to} to={to} onClick={onClose} className={({ isActive }) => `nav-item flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium ${isActive ? 'bg-gold-400 text-navy-800' : 'text-navy-100 hover:bg-navy-600 hover:text-white'}`}>
+            <Icon size={18} aria-hidden="true"/><span>{label}</span>
+          </NavLink>
+        ))}
+      </nav>
+      <div className="border-t border-navy-600 px-3 py-3">
+        <button type="button" onClick={onLogout} className="nav-item flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm text-navy-200 hover:bg-navy-600 hover:text-white"><LogOut size={18} aria-hidden="true"/>Sair</button>
+      </div>
+    </aside>
+  );
+}
 
 export default function Layout({ children }) {
   const { userProfile, logout, isCoordenacao } = useAuth();
   const [open, setOpen] = useState(false);
+  const menuButton = useRef(null);
   const navigate = useNavigate();
-  const visible = navItems.filter(i => i.roles.includes(userProfile?.role || 'catequista'));
-  const handleLogout = async () => { await logout(); navigate('/login'); };
+  const { pathname } = useLocation();
+  const visibleItems = navItems.filter(item => !item.coordinatorOnly || isCoordenacao);
 
-  const Sidebar = ({ mobile=false }) => (
-    <aside className={`flex flex-col h-full bg-navy-700 text-white ${mobile?'w-72':'w-64'}`}>
-      <div className="px-6 py-5 border-b border-navy-600">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 bg-gold-400 rounded-lg flex items-center justify-center shrink-0">
-            <svg viewBox="0 0 24 24" className="w-5 h-5 text-white fill-current">
-              <path d="M11 2v4H9v2h2v2H9v2h2v10h2V12h2v-2h-2V8h2V6h-2V2h-2z"/><path d="M6 10h12v2H6z"/>
-            </svg>
-          </div>
-          <div><p className="font-bold text-sm">Gestão de Crisma</p><p className="text-navy-300 text-xs">São João Clímaco</p></div>
-        </div>
-      </div>
-      <div className="px-6 py-4 border-b border-navy-600">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-navy-500 flex items-center justify-center text-sm font-semibold text-gold-300">
-            {(userProfile?.nome||'U')[0].toUpperCase()}
-          </div>
-          <div className="min-w-0">
-            <p className="text-sm font-medium truncate">{userProfile?.nome||'Usuário'}</p>
-            <span className={`text-xs px-1.5 py-0.5 rounded ${isCoordenacao?'bg-gold-400/20 text-gold-300':'bg-navy-500/50 text-navy-300'}`}>
-              {isCoordenacao?'Coordenação':'Catequista'}
-            </span>
-          </div>
-        </div>
-      </div>
-      <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-        {visible.map(({to,label,icon:Icon})=>(
-          <NavLink key={to} to={to} onClick={()=>setOpen(false)}
-            className={({isActive})=>`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${isActive?'bg-gold-400 text-white':'text-navy-200 hover:bg-navy-600 hover:text-white'}`}>
-            <Icon size={18}/>{label}
-          </NavLink>
-        ))}
-      </nav>
-      <div className="px-3 pb-4 border-t border-navy-600 pt-4">
-        <button onClick={handleLogout} className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-navy-300 hover:bg-navy-600 hover:text-white w-full transition-colors">
-          <LogOut size={18}/>Sair
-        </button>
-      </div>
-    </aside>
-  );
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = event => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        menuButton.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
 
   return (
     <div className="flex h-screen overflow-hidden print:hidden">
-      <div className="hidden lg:flex shrink-0"><Sidebar/></div>
-      {open && (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <div className="absolute inset-0 bg-black/50" onClick={()=>setOpen(false)}/>
-          <div className="relative z-50 h-full"><Sidebar mobile/></div>
-        </div>
-      )}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <header className="lg:hidden flex items-center justify-between px-4 py-3 bg-white border-b shadow-sm">
-          <button onClick={()=>setOpen(true)} className="p-1 text-navy-600"><Menu size={22}/></button>
-          <p className="font-semibold text-navy-700 text-sm">Gestão de Crisma</p>
-          <div className="w-8 h-8 rounded-full bg-navy-600 flex items-center justify-center text-xs font-semibold text-white">
-            {(userProfile?.nome||'U')[0].toUpperCase()}
-          </div>
+      <div className="hidden shrink-0 lg:flex"><Sidebar items={visibleItems} userProfile={userProfile} isCoordenacao={isCoordenacao} onClose={() => {}} onLogout={handleLogout}/></div>
+      {open && <div className="fixed inset-0 z-40 lg:hidden" role="presentation">
+        <button type="button" tabIndex={-1} aria-label="Fechar menu" className="mobile-scrim absolute inset-0 h-full w-full bg-black/50" onClick={() => setOpen(false)}/>
+        <div className="relative z-10 h-full w-fit"><Sidebar mobile items={visibleItems} userProfile={userProfile} isCoordenacao={isCoordenacao} onClose={() => setOpen(false)} onLogout={handleLogout}/></div>
+      </div>}
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex min-h-14 items-center gap-2 border-b bg-white px-2 shadow-sm sm:px-4 lg:hidden">
+          <button ref={menuButton} type="button" aria-label="Abrir menu" aria-expanded={open} aria-controls="mobile-navigation" onClick={() => setOpen(true)} className="touch-target rounded-lg text-navy-700 hover:bg-navy-50"><Menu size={22}/></button>
+          <p className="min-w-0 flex-1 truncate text-sm font-semibold text-navy-700">Gestão de Crisma</p>
+          <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-navy-600 text-xs font-semibold text-white">{(userProfile?.nome || 'U')[0].toUpperCase()}</span>
         </header>
-        <main className="flex-1 overflow-y-auto bg-gray-50">{children}</main>
+        <main className="flex-1 overflow-y-auto bg-gray-50"><div className="page-content" key={pathname}>{children}</div></main>
       </div>
     </div>
   );
