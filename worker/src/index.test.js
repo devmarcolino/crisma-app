@@ -13,6 +13,10 @@ function fakeEnvironment() {
   const users = new Map([['coord', { nome: 'Coordenação Fictícia', email: 'coord@example.test', role: 'coordenacao', ativo: true }], ['cat', { nome: 'Catequista Fictício', email: 'cat@example.test', role: 'catequista', ativo: true }]]);
   const auth = [];
   const turmas = new Map([['first', { nome: 'Turma A', ativo: true, catequistaIds: ['cat'], crismandoIds: ['student-a'] }]]);
+  const students = new Map([
+    ['student-a', { nome: 'Jovem Fictício A', fichaUrl: 'https://drive.google.com/file/a', batismo: false }],
+    ['student-b', { nome: 'Jovem Fictício B', fichaUrl: 'https://drive.google.com/file/b', batismo: true }],
+  ]);
   const DB = { prepare(sql) {
     let args = [];
     return {
@@ -35,6 +39,7 @@ function fakeEnvironment() {
     const endpoint = String(url);
     if (endpoint.includes('oauth2.googleapis.com/token')) return response({ access_token: 'fake-service-token' });
     if (endpoint.includes('/v1/accounts:lookup')) return response({ users: [{ localId: JSON.parse(options.body).idToken === 'cat-token' ? 'cat' : 'coord', disabled: false }] });
+    if (endpoint.includes('firestore.googleapis.com') && endpoint.includes('/documents/crismandos?')) return response({ documents: [...students].map(([id, student]) => ({ name: `projects/demo-crisma/databases/(default)/documents/crismandos/${id}`, fields: { nome: { stringValue: student.nome }, fichaUrl: { stringValue: student.fichaUrl }, batismo: { booleanValue: student.batismo }, ativo: { booleanValue: true } } })) });
     if (endpoint.includes('firestore.googleapis.com') && endpoint.includes('/documents/crismandos/')) return response({ fields: { ativo: { booleanValue: true } } });
     if (endpoint.includes('firestore.googleapis.com') && endpoint.endsWith('/documents:commit')) {
       for (const write of JSON.parse(options.body).writes) {
@@ -59,6 +64,28 @@ function fakeEnvironment() {
 async function call(env, path, data, credential = null) {
   return worker.fetch(new Request(`https://worker.example.test${path}`, { method: 'POST', headers: { Origin: 'https://example.test', 'Content-Type': 'application/json', ...(credential ? { Authorization: `Bearer ${credential}` } : {}) }, body: JSON.stringify(data) }), env);
 }
+
+async function callGet(env, path, credential = null) {
+  return worker.fetch(new Request(`https://worker.example.test${path}`, { method: 'GET', headers: { Origin: 'https://example.test', ...(credential ? { Authorization: `Bearer ${credential}` } : {}) } }), env);
+}
+
+test('catequista recebe somente sua turma e não recebe URL da ficha', async () => {
+  const fake = fakeEnvironment();
+  fake.turmas.set('other', { nome: 'Turma B', ativo: true, catequistaIds: ['coord'], crismandoIds: ['student-b'] });
+  const original = globalThis.fetch;
+  globalThis.fetch = fake.fetchMock;
+  try {
+    assert.equal((await callGet(fake.env, '/me/overview')).status, 403);
+    const reply = await callGet(fake.env, '/me/overview', 'cat-token');
+    assert.equal(reply.status, 200);
+    const data = await reply.json();
+    assert.deepEqual(data.turmas.map(item => item.id), ['first']);
+    assert.deepEqual(data.crismandos.map(item => item.id), ['student-a']);
+    assert.equal(data.crismandos[0].hasFicha, true);
+    assert.equal('fichaUrl' in data.crismandos[0], false);
+    assert.equal((await callGet(fake.env, '/me/overview', 'coord-token')).status, 403);
+  } finally { globalThis.fetch = original; }
+});
 
 test('convite fixa e-mail e função no servidor e não pode ser reutilizado', async () => {
   const fake = fakeEnvironment();

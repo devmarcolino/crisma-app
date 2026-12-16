@@ -1,4 +1,4 @@
-import { accessToken, authAdmin, getProfile, putProfile, requireCoordinator, hasOtherCoordinator, listTurmas, writeTurma, disableTurma, crismandoIsActive, moveCrismando } from './google.js';
+import { accessToken, authAdmin, getProfile, putProfile, requireActiveUser, requireCoordinator, hasOtherCoordinator, listTurmas, listStudentsForCatechist, writeTurma, disableTurma, crismandoIsActive, moveCrismando } from './google.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 const fail = (message, status = 400) => json({ error: message }, status);
@@ -158,6 +158,15 @@ export default {
       let response;
       if (path === '/invite/accept') response = await acceptLink(env, 'invite', input, bearer);
       else if (path === '/reset/accept') response = await acceptLink(env, 'reset', input, bearer);
+      else if (request.method === 'GET' && path === '/me/overview') {
+        const actor = await requireActiveUser(request, env, bearer);
+        if (actor.role !== 'catequista') response = fail('Use o acesso de coordenação.', 403);
+        else {
+          const turmas = (await listTurmas(env, bearer)).filter(turma => turma.ativo && (turma.catequistaId === actor.uid || turma.catequistaIds.includes(actor.uid)));
+          const ids = [...new Set(turmas.flatMap(turma => turma.crismandoIds))];
+          response = json({ turmas, crismandos: await listStudentsForCatechist(env, ids, bearer) });
+        }
+      }
       else {
         const actor = await requireCoordinator(request, env, bearer);
         if (request.method === 'GET' && path === '/tokens') {

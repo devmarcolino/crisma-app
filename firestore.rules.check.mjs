@@ -33,8 +33,12 @@ test('coordenação lê e edita dados, mas perfil só muda pelo servidor', async
   await assertFails(setDoc(doc(dbFor('coord'), 'turmas', 'nova'), { nome: 'Turma direta' }));
   await assertSucceeds(setDoc(doc(dbFor('coord'), 'solenidades', '2027-01-01'), { date: '2027-01-01', name: 'Maria, Mãe de Deus', preceito: true, updatedAt: '2026-12-15T12:00:00Z', updatedBy: 'coord' }));
 });
-test('catequista consulta, mas não edita crismandos nem configurações', async () => {
-  await assertSucceeds(getDoc(doc(dbFor('cat'), 'crismandos', 'aluno-a')));
+test('catequista não lê crismandos nem turmas diretamente; apenas o servidor filtra sua turma', async () => {
+  await assertFails(getDoc(doc(dbFor('cat'), 'crismandos', 'aluno-a')));
+  await assertFails(getDoc(doc(dbFor('cat'), 'crismandos', 'aluno-b')));
+  await assertFails(getDocs(collection(dbFor('cat'), 'crismandos')));
+  await assertFails(getDoc(doc(dbFor('cat'), 'turmas', 'turma-a')));
+  await assertFails(getDoc(doc(dbFor('cat'), 'turmas', 'turma-b')));
   await assertFails(updateDoc(doc(dbFor('cat'), 'crismandos', 'aluno-a'), { nome: 'Alterado' }));
   await assertFails(setDoc(doc(dbFor('cat'), 'config', 'geral'), { dataCorte: '2026-01-01' }));
   await assertFails(getDocs(collection(dbFor('cat'), 'users')));

@@ -46,7 +46,7 @@ export async function putProfile(env, uid, profile, bearer) {
   const mask = Object.keys(fields).map(key => `updateMask.fieldPaths=${key}`).join('&');
   await requestJson(`${profileUrl(env, uid)}?${mask}`, 'PATCH', { fields }, bearer);
 }
-export async function requireCoordinator(request, env, bearer) {
+export async function requireActiveUser(request, env, bearer) {
   const match = /^Bearer (\S+)$/.exec(request.headers.get('Authorization') || '');
   if (!match) throw new Error('Acesso não autorizado.');
   const response = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${esc(env.FIREBASE_API_KEY)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken: match[1] }) });
@@ -54,7 +54,12 @@ export async function requireCoordinator(request, env, bearer) {
   const authUser = (await response.json()).users?.[0];
   if (!authUser?.localId || authUser.disabled) throw new Error('Sessão inválida.');
   const profile = await getProfile(env, authUser.localId, bearer);
-  if (profile?.role !== 'coordenacao' || !profile.ativo) throw new Error('Acesso restrito à coordenação.');
+  if (!profile?.ativo || !['coordenacao', 'catequista'].includes(profile.role)) throw new Error('Acesso não autorizado.');
+  return profile;
+}
+export async function requireCoordinator(request, env, bearer) {
+  const profile = await requireActiveUser(request, env, bearer);
+  if (profile.role !== 'coordenacao') throw new Error('Acesso restrito à coordenação.');
   return profile;
 }
 export async function hasOtherCoordinator(env, uid, bearer) {
@@ -73,11 +78,41 @@ export async function hasOtherCoordinator(env, uid, bearer) {
 const collectionUrl = env => `https://firestore.googleapis.com/v1/projects/${esc(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/turmas`;
 const parseTurma = item => ({
   id: item.name.split('/').pop(),
+  nome: item.fields?.nome?.stringValue || '',
+  sala: item.fields?.sala?.stringValue || '',
+  catequistasNomes: (item.fields?.catequistasNomes?.arrayValue?.values || []).map(value => value.stringValue),
+  catequistaNome: item.fields?.catequistaNome?.stringValue || '',
   ativo: item.fields?.ativo?.booleanValue !== false,
   catequistaId: item.fields?.catequistaId?.stringValue || '',
   catequistaIds: (item.fields?.catequistaIds?.arrayValue?.values || []).map(value => value.stringValue),
   crismandoIds: (item.fields?.crismandoIds?.arrayValue?.values || []).map(value => value.stringValue),
 });
+
+const studentFields = [
+  'nome', 'dataNascimento', 'telefone', 'nomePais', 'dataCadastro', 'cicloAno',
+  'batismo', 'primeiraComunhao', 'docsPadrinhos', 'comprovanteResidencia',
+  'lgpdAssinado', 'sacramentoBatismo', 'sacramentoPrimeiraComunhao', 'sacramentoCrisma', 'ativo',
+];
+const firestoreValue = value => value?.stringValue ?? value?.booleanValue ?? (value?.integerValue == null ? null : Number(value.integerValue));
+
+export async function listStudentsForCatechist(env, ids, bearer) {
+  if (!ids.length) return [];
+  const items = [];
+  let pageToken = '';
+  const base = `https://firestore.googleapis.com/v1/projects/${esc(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/crismandos`;
+  do {
+    const page = await requestJson(`${base}?pageSize=100${pageToken ? `&pageToken=${esc(pageToken)}` : ''}`, 'GET', undefined, bearer);
+    items.push(...(page.documents || []));
+    pageToken = page.nextPageToken || '';
+  } while (pageToken);
+  const allowed = new Set(ids);
+  return items.filter(item => allowed.has(item.name.split('/').pop()) && item.fields?.ativo?.booleanValue !== false).map(item => ({
+    id: item.name.split('/').pop(),
+    ...Object.fromEntries(studentFields.map(key => [key, firestoreValue(item.fields?.[key])])),
+    nome: item.fields?.nome?.stringValue || '',
+    hasFicha: Boolean(item.fields?.fichaUrl?.stringValue?.trim()),
+  }));
+}
 export async function listTurmas(env, bearer) {
   const items = [];
   let pageToken = '';

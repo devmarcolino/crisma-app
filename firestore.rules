@@ -31,11 +31,11 @@ service cloud.firestore {
       allow write: if coordinator();
     }
     match /crismandos/{id} {
-      allow read: if active();
+      allow read: if coordinator();
       allow write: if coordinator();
     }
     match /turmas/{id} {
-      allow read: if active();
+      allow read: if coordinator();
       allow write: if false;
     }
     match /chamadas/{id} {

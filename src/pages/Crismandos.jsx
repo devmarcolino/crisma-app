@@ -4,7 +4,7 @@ import { db } from '../firebase';
 import { normalizeSearch } from '../utils/search';
 import { cycleYearForEnrollment } from '../utils/cycle';
 import { useAuth } from '../contexts/AuthContext';
-import { catequistaIds, turmaAssignments } from '../utils/turmaLinks';
+import { catequistaIds, recordAlerts, turmaAssignments } from '../utils/turmaLinks';
 import { accessApi } from '../utils/accessApi';
 import RecordAlerts from '../components/RecordAlerts';
 import { Plus, Search, Edit2, Trash2, MessageCircle, ExternalLink, X, FileText, ChevronDown, ChevronUp, Users, Filter, Download } from 'lucide-react';
@@ -74,22 +74,28 @@ export default function Crismandos() {
   const [selectedTurmaId, setSelectedTurmaId] = useState('');
   const [initialTurmaId, setInitialTurmaId] = useState('');
   const [formError, setFormError] = useState('');
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
-    const unsub = onSnapshot(collection(db,'crismandos'), snap =>
-      setLista(snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.nome.localeCompare(b.nome)))
-    );
-    const unsubTurmas = onSnapshot(collection(db,'turmas'), snap => { setTurmas(snap.docs.map(d => ({ id:d.id, ...d.data() }))); setTurmasLoaded(true); });
+    let active = true;
+    let unsub = () => {};
+    let unsubTurmas = () => {};
+    if (isCoordenacao) {
+      unsub = onSnapshot(collection(db,'crismandos'), snap => setLista(snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.nome.localeCompare(b.nome))));
+      unsubTurmas = onSnapshot(collection(db,'turmas'), snap => { setTurmas(snap.docs.map(d => ({ id:d.id, ...d.data() }))); setTurmasLoaded(true); });
+    } else {
+      accessApi('/me/overview', null, true, 'GET').then(data => { if (active) { setLista(data.crismandos.sort((a,b)=>a.nome.localeCompare(b.nome))); setTurmas(data.turmas); setTurmasLoaded(true); } }).catch(() => { if (active) setLoadError('Não foi possível carregar seus crismandos.'); });
+    }
     getDoc(doc(db,'config','geral')).then(snap => {
       if (snap.exists()&&snap.data().dataCorte) setDataCorte(snap.data().dataCorte);
     });
-    return () => { unsub(); unsubTurmas(); };
-  }, []);
+    return () => { active=false; unsub(); unsubTurmas(); };
+  }, [isCoordenacao]);
 
   const assignments = turmaAssignments(turmas, 'crismando');
   const unassignedCount = lista.filter(c => c.ativo !== false && !assignments.has(c.id)).length;
   const duplicateCount = lista.filter(c => c.ativo !== false && (assignments.get(c.id)?.length || 0) > 1).length;
-  const withoutFichaCount = lista.filter(c => c.ativo !== false && !c.fichaUrl?.trim()).length;
+  const withoutFichaCount = lista.filter(c => c.ativo !== false && recordAlerts(c).some(item => item.id === 'ficha')).length;
 
   const aplicarFiltro = (c) => {
     if (filtro==='todos') return true;
@@ -106,7 +112,7 @@ export default function Crismandos() {
     if (filtro==='sacr_comunhao') return !!c.sacramentoPrimeiraComunhao;
     if (filtro==='sacr_crisma') return !!c.sacramentoCrisma;
     if (filtro==='docs_incompletos') return [c.batismo,c.primeiraComunhao,c.docsPadrinhos,c.comprovanteResidencia].some(v=>!v);
-    if (filtro==='sem_ficha') return !c.fichaUrl?.trim();
+    if (filtro==='sem_ficha') return recordAlerts(c).some(item => item.id === 'ficha');
     if (filtro==='sem_turma') return !assignments.has(c.id);
     if (filtro==='turma_duplicada') return (assignments.get(c.id)?.length || 0) > 1;
     return true;
@@ -151,7 +157,6 @@ export default function Crismandos() {
     finally { setSaving(false); }
   };
 
-  const docOk = c => [c.batismo,c.primeiraComunhao,c.docsPadrinhos,c.comprovanteResidencia].filter(Boolean).length;
   const sacramentos = c => [c.sacramentoBatismo&&'Batismo',c.sacramentoPrimeiraComunhao&&'1ª Comunhão',c.sacramentoCrisma&&'Crisma'].filter(Boolean).join(', ');
 
   const exportarXLS = async () => {
@@ -194,6 +199,8 @@ export default function Crismandos() {
           {isCoordenacao && <button onClick={()=>openForm()} className="btn-primary"><Plus size={16}/>Novo</button>}
         </div>
       </div>
+
+      {loadError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{loadError}</p>}
 
       {isCoordenacao && unassignedCount > 0 && <button type="button" onClick={() => { setFiltro('sem_turma'); setPage(1); }} className="w-full rounded-xl border border-amber-300 bg-amber-50 p-3 text-left text-sm font-medium text-amber-900 hover:bg-amber-100">{unassignedCount} crismando{unassignedCount !== 1 ? 's' : ''} sem turma. Toque para conferir.</button>}
       {isCoordenacao && duplicateCount > 0 && <button type="button" onClick={() => { setFiltro('turma_duplicada'); setPage(1); }} className="w-full rounded-xl border border-amber-300 bg-amber-50 p-3 text-left text-sm font-medium text-amber-900 hover:bg-amber-100">{duplicateCount} crismando{duplicateCount !== 1 ? 's' : ''} em mais de uma turma. Toque para ver os nomes e as turmas.</button>}
@@ -244,7 +251,7 @@ export default function Crismandos() {
         )}
 
         {visibleRows.map(c=>{
-          const ok=docOk(c); const isOpen=expandido===c.id; const tel=c.telefone?.replace(/\D/g,''); const sacr=sacramentos(c); const linkedTurmas=assignments.get(c.id)||[];
+          const isOpen=expandido===c.id; const tel=c.telefone?.replace(/\D/g,''); const sacr=sacramentos(c); const linkedTurmas=assignments.get(c.id)||[];
           return (
             <div key={c.id} className="card p-0 overflow-hidden">
               <button type="button" aria-expanded={isOpen} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left hover:bg-gray-50" onClick={()=>setExpandido(isOpen?null:c.id)}>
@@ -253,32 +260,21 @@ export default function Crismandos() {
                   <p className="font-medium text-navy-800 text-sm">{c.nome}</p>
                   <p className="text-xs text-gray-500 truncate">{linkedTurmas.map(t => t.nome).join(', ') || 'Sem turma'} · {c.nomePais||'—'}</p>
                   {linkedTurmas.length > 1 && <p className="mt-1 text-xs font-semibold text-amber-800">Em mais de uma turma: {linkedTurmas.map(t=>t.nome).join(', ')}</p>}
-                  <div className="mt-1.5"><RecordAlerts crismando={c} compact/></div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${ok===4?'bg-green-100 text-green-700':ok>0?'bg-yellow-100 text-yellow-700':'bg-red-100 text-red-700'}`}>Docs {ok}/4</span>
                   {isOpen?<ChevronUp size={14} className="text-gray-400"/>:<ChevronDown size={14} className="text-gray-400"/>}
                 </div>
               </button>
+              <div className="px-4 pb-2"><RecordAlerts crismando={c}/></div>
 
               {isOpen && (
                 <div className="border-t border-gray-100 px-4 py-4 bg-gray-50 space-y-4">
-                  <div><p className="mb-2 text-xs font-semibold uppercase text-gray-500">Pendências</p><RecordAlerts crismando={c}/></div>
                   {linkedTurmas.length > 1 && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900">Este crismando está vinculado a {linkedTurmas.map(t=>t.nome).join(', ')}. Corrija o vínculo na aba Turmas.</p>}
                   <div className="grid grid-cols-2 gap-3 text-sm">
                     <div><p className="text-xs text-gray-400">Nascimento</p><p className="font-medium">{c.dataNascimento?new Date(c.dataNascimento+'T12:00:00').toLocaleDateString('pt-BR'):'—'}</p></div>
                     <div><p className="text-xs text-gray-400">Telefone</p><p className="font-medium">{phoneMask(c.telefone||'')||'—'}</p></div>
                   </div>
                   {sacr && <div><p className="text-xs font-semibold text-gray-500 uppercase mb-1">Sacramentos a realizar</p><p className="text-sm text-navy-700 font-medium">{sacr}</p></div>}
-                  <div>
-                    <p className="text-xs font-semibold text-gray-500 uppercase mb-2">Documentação</p>
-                    <div className="flex flex-wrap gap-2">
-                      {[['batismo','Batismo'],['primeiraComunhao','1ª Comunhão'],['docsPadrinhos','Docs Padrinhos'],['comprovanteResidencia','Comp. Residência']].map(([k,l])=>(
-                        <span key={k} className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${c[k]?'bg-green-100 text-green-700':'bg-red-100 text-red-600'}`}>{l}</span>
-                      ))}
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${c.lgpdAssinado?'bg-green-100 text-green-700':'bg-yellow-100 text-yellow-700'}`}>LGPD</span>
-                    </div>
-                  </div>
                   {isCoordenacao && c.fichaUrl && <a href={c.fichaUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-navy-600 text-sm hover:underline w-fit"><FileText size={14}/>Ver Ficha no Drive <ExternalLink size={12}/></a>}
                   <div className="flex flex-wrap gap-2 pt-1">
                     {tel && <a href={whatsappUrl(tel,c.nome)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 px-3 py-1.5 bg-green-500 hover:bg-green-600 text-white text-xs font-medium rounded-lg transition-colors"><MessageCircle size={13}/>WhatsApp</a>}

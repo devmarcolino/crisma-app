@@ -24,7 +24,8 @@ export function missingDocuments(crismando) {
 
 export function recordAlerts(crismando) {
   const alerts = [];
-  if (!crismando.fichaUrl?.trim()) alerts.push({ id: 'ficha', label: 'Ficha sem link no Drive', shortLabel: 'Ficha não vinculada', tone: 'red' });
+  const hasFicha = typeof crismando.hasFicha === 'boolean' ? crismando.hasFicha : Boolean(crismando.fichaUrl?.trim());
+  if (!hasFicha) alerts.push({ id: 'ficha', label: 'Ficha sem link no Drive', shortLabel: 'Ficha não vinculada', tone: 'red' });
   for (const [key, label] of MISSING_DOCUMENTS) {
     if (!crismando[key]) alerts.push({ id: key, label: `Falta ${label}`, shortLabel: label, tone: 'amber' });
   }

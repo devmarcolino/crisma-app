@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { collection, onSnapshot, getDocs } from 'firebase/firestore';
 import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
-import { Plus, Edit2, Trash2, X, Users, BookOpen, ChevronDown, ChevronUp } from 'lucide-react';
+import { Plus, Edit2, Trash2, X, Users, BookOpen, ChevronDown, ChevronUp, AlertTriangle } from 'lucide-react';
 import { catequistaIds, recordAlertCounts, turmaAssignments } from '../utils/turmaLinks';
 import { accessApi } from '../utils/accessApi';
 import RecordAlerts from '../components/RecordAlerts';
@@ -10,10 +10,15 @@ export default function Turmas() {
   const { isCoordenacao, user } = useAuth();
   const [turmas,setTurmas]=useState([]); const [crismandos,setCrismandos]=useState([]); const [allUsers,setAllUsers]=useState([]); const [showForm,setShowForm]=useState(false); const [form,setForm]=useState({nome:'',sala:'',catequistaIds:[],crismandoIds:[]}); const [editId,setEditId]=useState(null); const [expandido,setExpandido]=useState(null); const [saving,setSaving]=useState(false); const [busca,setBusca]=useState(''); const [error,setError]=useState('');
   useEffect(()=>{
+    let active = true;
+    if (!isCoordenacao) {
+      accessApi('/me/overview', null, true, 'GET').then(data=>{if(active){setTurmas(data.turmas);setCrismandos(data.crismandos);}}).catch(()=>{if(active)setError('Não foi possível carregar suas turmas.');});
+      return()=>{active=false;};
+    }
     const u1=onSnapshot(collection(db,'turmas'),snap=>setTurmas(snap.docs.map(d=>({id:d.id,...d.data()})).filter(t=>t.ativo!==false)));
     const u2=onSnapshot(collection(db,'crismandos'),snap=>setCrismandos(snap.docs.map(d=>({id:d.id,...d.data()})).filter(c=>c.ativo!==false)));
-    if(isCoordenacao)getDocs(collection(db,'users')).then(snap=>setAllUsers(snap.docs.map(d=>({id:d.id,...d.data()}))));
-    return()=>{u1();u2();};
+    getDocs(collection(db,'users')).then(snap=>{if(active)setAllUsers(snap.docs.map(d=>({id:d.id,...d.data()})));});
+    return()=>{active=false;u1();u2();};
   },[isCoordenacao]);
   const vis=isCoordenacao?turmas:turmas.filter(t=>catequistaIds(t).includes(user?.uid));
   const alunoAssignments = turmaAssignments(turmas, 'crismando');
@@ -38,11 +43,11 @@ export default function Turmas() {
       {isCoordenacao && duplicateCatechists.length > 0 && <section role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"><h2 className="font-semibold">Catequistas em mais de uma turma ({duplicateCatechists.length})</h2><ul className="mt-2 space-y-1">{duplicateCatechists.map(person => <li key={person.id}><strong>{person.nome}</strong> — {catAssignments.get(person.id).map(t => t.nome).join(', ')}</li>)}</ul></section>}
       {vis.length===0&&<div className="card text-center py-12"><BookOpen size={36} className="text-gray-300 mx-auto mb-2"/><p className="text-gray-400">Nenhuma turma.</p></div>}
       <div className="space-y-3">{vis.map(t=>{const membros=crismandos.filter(c=>t.crismandoIds?.includes(c.id));const pending=recordAlertCounts(membros);const isOpen=expandido===t.id;const nomes=t.catequistasNomes?.join(', ')||t.catequistaNome||'—';const duplicateMembers=membros.filter(c=>(alunoAssignments.get(c.id)?.length||0)>1);return(
-        <div key={t.id} id={`turma-${t.id}`} className="card p-0 overflow-hidden">
+        <div key={t.id} id={`turma-${t.id}`} className="card p-0 overflow-visible">
           <div className="flex items-center gap-3 px-4 py-4 cursor-pointer hover:bg-gray-50" onClick={()=>setExpandido(isOpen?null:t.id)}>
             <div className="w-10 h-10 bg-navy-100 rounded-lg flex items-center justify-center shrink-0"><BookOpen size={18} className="text-navy-600"/></div>
-            <div className="flex-1 min-w-0"><p className="font-semibold text-navy-800">{t.nome}</p><p className="text-xs text-gray-500 truncate">Sala: {t.sala||'—'} · {nomes}</p>{duplicateMembers.length > 0 && <p className="mt-1 text-xs font-semibold text-amber-800">{duplicateMembers.length} crismando{duplicateMembers.length !== 1 ? 's' : ''} em outra turma</p>}{pending.withoutFicha > 0 && <p className="mt-1 text-xs font-semibold text-red-800">📁 {pending.withoutFicha} sem link da ficha no Drive</p>}{pending.withMissingDocuments > 0 && <p className="text-xs font-semibold text-amber-900">⚠️ {pending.withMissingDocuments} com documentos pendentes</p>}{pending.withoutLgpd > 0 && <p className="text-xs font-semibold text-amber-900">✍️ {pending.withoutLgpd} com termo LGPD pendente</p>}</div>
-            <div className="flex items-center gap-2 shrink-0"><span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-700 gap-1"><Users size={11}/>{membros.length}</span>{isOpen?<ChevronUp size={14} className="text-gray-400"/>:<ChevronDown size={14} className="text-gray-400"/>}</div>
+            <div className="flex-1 min-w-0"><p className="font-semibold text-navy-800">{t.nome}</p><p className="text-xs text-gray-500 truncate">Sala: {t.sala||'—'} · {nomes}</p>{duplicateMembers.length > 0 && <p className="mt-1 text-xs font-semibold text-amber-800">{duplicateMembers.length} crismando{duplicateMembers.length !== 1 ? 's' : ''} em outra turma</p>}</div>
+            <div className="flex items-center gap-2 shrink-0">{(pending.withoutFicha > 0 || pending.withMissingDocuments > 0 || pending.withoutLgpd > 0) && <details className="relative" onClick={event => event.stopPropagation()}><summary className="flex min-h-9 min-w-9 list-none cursor-pointer items-center justify-center rounded-lg border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 [&::-webkit-details-marker]:hidden" aria-label={`Ver pendências da turma ${t.nome}`}><AlertTriangle size={17}/></summary><div className="absolute right-0 z-10 mt-2 w-60 rounded-xl border border-amber-200 bg-white p-3 text-xs text-gray-800 shadow-lg"><p className="mb-2 font-semibold">Pendências da turma</p>{pending.withoutFicha > 0 && <p>{pending.withoutFicha} sem link da ficha</p>}{pending.withMissingDocuments > 0 && <p>{pending.withMissingDocuments} com documentos pendentes</p>}{pending.withoutLgpd > 0 && <p>{pending.withoutLgpd} com termo LGPD pendente</p>}</div></details>}<span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-700 gap-1"><Users size={11}/>{membros.length}</span>{isOpen?<ChevronUp size={14} className="text-gray-400"/>:<ChevronDown size={14} className="text-gray-400"/>}</div>
           </div>
           {isOpen&&<div className="border-t border-gray-100 px-4 py-4 bg-gray-50">
             {membros.length===0?<p className="text-sm text-gray-400">Nenhum crismando vinculado.</p>:<div className="grid grid-cols-1 sm:grid-cols-2 gap-2">{membros.map(m=>{const otherTurmas=(alunoAssignments.get(m.id)||[]).filter(item=>item.id!==t.id);return <div key={m.id} className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-sm ${otherTurmas.length ? 'border-amber-300 bg-amber-50' : 'border-gray-100 bg-white'}`}><div className="w-7 h-7 shrink-0 rounded-full bg-navy-100 flex items-center justify-center text-xs font-bold text-navy-700">{m.nome[0].toUpperCase()}</div><div className="min-w-0 flex-1"><span className="block font-medium">{m.nome}</span>{otherTurmas.length > 0 && <span className="block text-xs font-semibold text-amber-900">Também em: {otherTurmas.map(item=>item.nome).join(', ')}</span>}<div className="mt-1.5"><RecordAlerts crismando={m}/></div></div></div>})}</div>}

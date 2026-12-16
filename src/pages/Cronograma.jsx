@@ -35,7 +35,7 @@ function formatDay(date) {
   return new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long' });
 }
 
-async function downloadMonthPng({ year, month, type, meetings, holidays }) {
+export async function downloadMonthPng({ year, month, type, meetings, holidays }) {
   const canvas = document.createElement('canvas');
   const width = 1200;
   const rows = Math.max(1, Math.ceil(meetings.length / 2));

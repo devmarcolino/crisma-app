@@ -6,6 +6,7 @@ import { Printer, ClipboardList, MessageCircle, Save, Download } from 'lucide-re
 import { escapeHtml } from '../utils/escapeHtml';
 import { recordAlertCounts, recordAlerts } from '../utils/turmaLinks';
 import RecordAlerts from '../components/RecordAlerts';
+import { accessApi } from '../utils/accessApi';
 
 function whatsappUrl(tel, nome) {
   const num = tel.replace(/\D/g, '');
@@ -169,6 +170,13 @@ export default function Chamada() {
   const pendingChanges = useRef(new Map());
 
   useEffect(() => {
+    if (!isCoordenacao) {
+      let active = true;
+      accessApi('/me/overview', null, true, 'GET').then(data => {
+        if (active) { setTurmas(data.turmas); setCrismandos(data.crismandos); }
+      }).catch(() => { if (active) setLoadError('Não foi possível carregar suas turmas.'); });
+      return () => { active = false; };
+    }
     const unsubT = onSnapshot(collection(db, 'turmas'), snap => {
       const all = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(t => t.ativo !== false);
       setTurmas(isCoordenacao ? all : all.filter(t =>
@@ -179,6 +187,7 @@ export default function Chamada() {
   }, [isCoordenacao, user?.uid]);
 
   useEffect(() => {
+    if (!isCoordenacao) return;
     const memberIds = turmas.find(t => t.id === turmaId)?.crismandoIds || [];
     if (!turmaId || memberIds.length === 0) return;
     let active = true;
@@ -188,7 +197,7 @@ export default function Chamada() {
       if (active) setCrismandos(results.flatMap(result => result.docs.map(item => ({ id: item.id, ...item.data() }))).filter(member => member.ativo !== false));
     }).catch(() => { if (active) setLoadError('Não foi possível carregar os crismandos da turma.'); });
     return () => { active = false; };
-  }, [turmaId, turmas]);
+  }, [isCoordenacao, turmaId, turmas]);
 
   // Consulta somente o intervalo visível da turma.
   useEffect(() => {
@@ -221,7 +230,7 @@ export default function Chamada() {
   const selectTurma = nextId => {
     pendingChanges.current.clear();
     setPresencas({});
-    setCrismandos([]);
+    if (isCoordenacao) setCrismandos([]);
     setLoadError('');
     setCarregando(Boolean(nextId));
     setTurmaId(nextId);
