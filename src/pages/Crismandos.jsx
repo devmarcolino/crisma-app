@@ -303,7 +303,7 @@ export default function Crismandos() {
               {formError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{formError}</p>}
               <div><label className="block text-xs font-medium text-gray-600 mb-1">Nome completo *</label><input value={form.nome} onChange={e=>setForm({...form,nome:e.target.value})} className="input-field" placeholder="Nome do crismando"/></div>
               {editId && <div><label htmlFor="crismando-turma" className="block text-sm font-medium text-navy-700">Turma do crismando</label><select id="crismando-turma" value={selectedTurmaId} onChange={event=>setSelectedTurmaId(event.target.value)} className="input-field mt-1 min-h-11">{selectedTurmaId === '__choose__' && <option value="__choose__">Escolha uma turma</option>}<option value="">Sem turma</option>{turmas.filter(item=>item.ativo!==false).map(item=><option key={item.id} value={item.id}>{item.nome}</option>)}</select><p className="mt-1 text-xs text-gray-600">Ao salvar, o crismando sai das outras turmas e fica apenas na escolhida.</p></div>}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div><label className="block text-xs font-medium text-gray-600 mb-1">Data de Nascimento</label><input type="date" value={form.dataNascimento} onChange={e=>setForm({...form,dataNascimento:e.target.value})} className="input-field"/></div>
                 <div><label className="block text-xs font-medium text-gray-600 mb-1">Telefone</label><input value={phoneMask(form.telefone)} onChange={e=>setForm({...form,telefone:e.target.value.replace(/\D/g,'')})} className="input-field" placeholder="(11) 99999-9999"/></div>
               </div>

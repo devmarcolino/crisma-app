@@ -155,6 +155,7 @@ export default function Chamada() {
   const [crismandos, setCrismandos] = useState([]);
   const [turmaId, setTurmaId] = useState('');
   const [modo, setModo] = useState('digital');
+  const [mobileSunday, setMobileSunday] = useState('');
 
   const [initialDates] = useState(() => { const start = new Date(); const end = new Date(start); end.setDate(end.getDate() + 90); return { start: localDateKey(start), end: localDateKey(end) }; });
   const [dataInicio, setDataInicio] = useState(initialDates.start);
@@ -244,16 +245,20 @@ export default function Chamada() {
 
   // domingos computados do período — sem causar re-fetch
   const domingos = getDomingos(dataInicio, dataFim);
+  const activeSunday = domingos.includes(mobileSunday) ? mobileSunday : domingos[0];
 
-  const marcar = (data, crismandoId, statusAtual) => {
-    // Ciclo: vazio → P → F → vazio
-    const proximo = statusAtual === 'P' ? 'F' : statusAtual === 'F' ? '' : 'P';
+  const marcarStatus = (data, crismandoId, proximo) => {
+    if ((presencas[data]?.[crismandoId] || '') === proximo) return;
     pendingChanges.current.set(`${turmaId}_${data}_${crismandoId}`, { data, crismandoId });
     setSalvo(false);
     setPresencas(p => ({
       ...p,
       [data]: { ...(p[data] || {}), [crismandoId]: proximo }
     }));
+  };
+  const marcar = (data, crismandoId, statusAtual) => {
+    // Ciclo da tabela ampla: vazio → P → F → vazio.
+    marcarStatus(data, crismandoId, statusAtual === 'P' ? 'F' : statusAtual === 'F' ? '' : 'P');
   };
 
   const salvarTudo = async () => {
@@ -388,7 +393,33 @@ export default function Chamada() {
             <div className="card text-center py-8 text-gray-400">Esta turma não tem crismandos vinculados.</div>
           ) : (
             <>
-              <div className="rounded-xl border border-gray-200 overflow-hidden">
+              <div className="space-y-3 md:hidden">
+                {domingos.length > 0 ? <>
+                  <label className="block text-sm font-semibold text-navy-800">Domingo da chamada
+                    <select value={activeSunday} onChange={event => setMobileSunday(event.target.value)} className="input-field mt-1 min-h-11">
+                      {domingos.map(day => <option key={day} value={day}>{new Date(`${day}T12:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' })}</option>)}
+                    </select>
+                  </label>
+                  <p className="text-xs text-gray-600">Selecione Presente, Falta ou limpe a marcação. Depois toque em Salvar chamada.</p>
+                  <div className="space-y-2">{membros.map(m => {
+                    const status = presencas[activeSunday]?.[m.id] || '';
+                    const tel = m.telefone?.replace(/\D/g, '');
+                    return <div key={m.id} className="rounded-xl border border-navy-100 bg-white p-3 shadow-sm">
+                      <div className="flex min-w-0 items-start gap-2">
+                        <p className="min-w-0 flex-1 text-sm font-semibold leading-snug text-navy-800">{m.nome}</p>
+                        <RecordAlerts crismando={m}/>
+                        {tel && <a href={whatsappUrl(tel, m.nome)} target="_blank" rel="noopener noreferrer" aria-label={`Abrir WhatsApp para ${m.nome}`} className="touch-target shrink-0 text-green-600"><MessageCircle size={18}/></a>}
+                      </div>
+                      <div className="mt-2 grid grid-cols-3 gap-2" role="group" aria-label={`Presença de ${m.nome}`}>
+                        <button type="button" disabled={salvando || carregando} onClick={() => marcarStatus(activeSunday, m.id, 'P')} aria-pressed={status === 'P'} className={`min-h-11 rounded-lg border text-sm font-semibold ${status === 'P' ? 'border-green-600 bg-green-600 text-white' : 'border-green-200 bg-green-50 text-green-800'}`}>Presente</button>
+                        <button type="button" disabled={salvando || carregando} onClick={() => marcarStatus(activeSunday, m.id, 'F')} aria-pressed={status === 'F'} className={`min-h-11 rounded-lg border text-sm font-semibold ${status === 'F' ? 'border-red-600 bg-red-600 text-white' : 'border-red-200 bg-red-50 text-red-800'}`}>Falta</button>
+                        <button type="button" disabled={salvando || carregando} onClick={() => marcarStatus(activeSunday, m.id, '')} aria-label={`Limpar presença de ${m.nome}`} className="min-h-11 rounded-lg border border-gray-200 bg-gray-50 text-sm font-medium text-gray-700">Limpar</button>
+                      </div>
+                    </div>;
+                  })}</div>
+                </> : <p className="card text-sm text-gray-600">Escolha um período que contenha ao menos um domingo.</p>}
+              </div>
+              <div className="hidden rounded-xl border border-gray-200 overflow-hidden md:block">
                 <div className="overflow-x-auto">
                   <table className="text-sm border-collapse" style={{ minWidth: 'max-content', width: '100%' }}>
                     <thead>
@@ -421,7 +452,7 @@ export default function Chamada() {
                                   </a>
                                 )}
                               </div>
-                              <div className="mt-1.5 font-normal"><RecordAlerts crismando={m}/></div>
+                              <div className="mt-1 font-normal"><RecordAlerts crismando={m}/></div>
                             </td>
                             {domingos.map(d => {
                               const status = presencas[d]?.[m.id] || '';
@@ -452,7 +483,7 @@ export default function Chamada() {
               </div>
 
               <div className="flex items-center justify-between flex-wrap gap-2">
-                <p className="text-xs text-gray-400">Clique nas células: · → P → F → ·</p>
+                <p className="hidden text-xs text-gray-400 md:block">Clique nas células: · → P → F → ·</p>
                 <div className="flex items-center gap-2">
                   {salvo && <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-700">✓ Salvo!</span>}
                   <button onClick={salvarTudo} disabled={salvando} className="btn-primary">
