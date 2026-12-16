@@ -6,6 +6,7 @@ import { Printer, ClipboardList, MessageCircle, Save, Download } from 'lucide-re
 import { escapeHtml } from '../utils/escapeHtml';
 import { recordAlertCounts, recordAlerts } from '../utils/turmaLinks';
 import RecordAlerts from '../components/RecordAlerts';
+import DateField from '../components/DateField';
 import { accessApi } from '../utils/accessApi';
 
 function whatsappUrl(tel, nome) {
@@ -350,11 +351,11 @@ export default function Chamada() {
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Início do período</label>
-            <input type="date" value={dataInicio} onChange={e => setDataInicio(e.target.value)} className="input-field" />
+            <DateField value={dataInicio} onChange={e => setDataInicio(e.target.value)} label="Início do período"/>
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Fim do período</label>
-            <input type="date" value={dataFim} onChange={e => setDataFim(e.target.value)} className="input-field" />
+            <DateField value={dataFim} onChange={e => setDataFim(e.target.value)} label="Fim do período"/>
           </div>
           <div className="flex items-end">
             <p className="text-xs text-gray-500 pb-2">

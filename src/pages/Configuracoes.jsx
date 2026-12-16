@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { collection, doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '../firebase';
+import DateField from '../components/DateField';
 import { isValidCycleDates } from '../utils/cycle';
 import { useAuth } from '../contexts/AuthContext';
 import AccessManagement from '../components/AccessManagement';
@@ -44,10 +45,10 @@ export default function Configuracoes() {
       <h2 className="section-title mb-0 flex items-center gap-2"><Calendar size={18} className="text-gold-500"/>Ciclo da crisma</h2>
       <p className="text-sm text-gray-600">Defina as datas do ciclo atual e planeje o próximo.</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        <label className="text-sm font-medium">Data de corte<input type="date" value={form.dataCorte} onChange={event => change('dataCorte', event.target.value)} className="input-field mt-1" /></label>
-        <label className="text-sm font-medium">Data da crisma<input type="date" value={form.dataCrisma} onChange={event => change('dataCrisma', event.target.value)} className="input-field mt-1" /></label>
+        <label className="min-w-0 text-sm font-medium">Data de corte<DateField value={form.dataCorte} onChange={event => change('dataCorte', event.target.value)} label="Data de corte" className="mt-1"/></label>
+        <label className="min-w-0 text-sm font-medium">Data da crisma<DateField value={form.dataCrisma} onChange={event => change('dataCrisma', event.target.value)} label="Data da crisma" className="mt-1"/></label>
       </div>
-      <label className="block text-sm font-medium">Próxima data de corte<input type="date" value={form.proximaDataCorte} onChange={event => change('proximaDataCorte', event.target.value)} className="input-field mt-1" /></label>
+      <label className="block min-w-0 text-sm font-medium">Próxima data de corte<DateField value={form.proximaDataCorte} onChange={event => change('proximaDataCorte', event.target.value)} label="Próxima data de corte" className="mt-1"/></label>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm font-medium">Situação do ciclo<select value={form.cicloStatus} onChange={event => change('cicloStatus', event.target.value)} className="input-field mt-1"><option value="planejado">Planejado</option><option value="em_andamento">Em andamento</option><option value="concluido">Concluído</option></select></label>
         <label className="text-sm font-medium">Avisar antes da crisma<select value={form.avisoAntecedencia} onChange={event => change('avisoAntecedencia', Number(event.target.value))} className="input-field mt-1"><option value={60}>60 dias</option><option value={30}>30 dias</option><option value={7}>7 dias</option></select></label>
