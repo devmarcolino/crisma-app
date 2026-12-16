@@ -9,6 +9,27 @@ import { loadSolemnities } from '../utils/solemnities';
 
 const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const EMPTY_MEETING = { hasMeeting: true, theme: '', suggestion: '', notes: '' };
+const EMPTY_CYCLE = { dataCorte: '', dataCrisma: '', proximaDataCorte: '' };
+
+function solemnityEmoji(name) {
+  const value = name.toLocaleLowerCase('pt-BR');
+  if (value.includes('pentecost')) return '🕊️';
+  if (value.includes('páscoa') || value.includes('ressurreição')) return '✨';
+  if (value.includes('natal') || value.includes('natividade')) return '🌟';
+  if (value.includes('santa cruz') || value.includes('paixão')) return '✝️';
+  if (value.includes('cristo rei')) return '👑';
+  if (value.includes('assunção') || value.includes('imaculada') || value.includes('maria')) return '🌹';
+  if (value.includes('todos os santos')) return '😇';
+  return '⛪';
+}
+
+function cycleEventsForDate(cycle, date) {
+  return [
+    cycle.dataCorte === date && { label: 'Data de corte', emoji: '📌' },
+    cycle.dataCrisma === date && { label: 'Crisma', emoji: '🕊️' },
+    cycle.proximaDataCorte === date && { label: 'Próxima data de corte', emoji: '📌' },
+  ].filter(Boolean);
+}
 
 function formatDay(date) {
   return new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long' });
@@ -104,6 +125,7 @@ export default function Cronograma() {
   const [localHolidays, setLocalHolidays] = useState([]);
   const [solemnities, setSolemnities] = useState([]);
   const [precepts, setPrecepts] = useState([]);
+  const [cycle, setCycle] = useState(EMPTY_CYCLE);
   const [holidayStatus, setHolidayStatus] = useState('loading');
   const [selected, setSelected] = useState(null);
   const [form, setForm] = useState(EMPTY_MEETING);
@@ -130,6 +152,10 @@ export default function Cronograma() {
     setPrecepts(snapshot.docs.map(item => ({ id: item.id, ...item.data() })));
   }, () => setError('Não foi possível carregar as marcações de preceito.')), []);
 
+  useEffect(() => onSnapshot(doc(db, 'config', 'geral'), snapshot => {
+    setCycle(snapshot.exists() ? { ...EMPTY_CYCLE, ...snapshot.data() } : EMPTY_CYCLE);
+  }, () => setError('Não foi possível carregar as datas do ciclo.')), []);
+
   useEffect(() => {
     let active = true;
     loadSolemnities(view.year).then(items => { if (active) setSolemnities(items); }).catch(() => { if (active) setError('Não foi possível carregar as solenidades.'); });
@@ -153,6 +179,11 @@ export default function Cronograma() {
   const monthPrefix = `${view.year}-${String(view.month + 1).padStart(2, '0')}`;
   const monthHolidays = [...holidayByDate.values()].filter(item => item.date?.startsWith(monthPrefix)).sort((a, b) => a.date.localeCompare(b.date));
   const monthSolemnities = solemnities.filter(item => item.date.startsWith(monthPrefix)).map(item => ({ ...item, preceito: preceptByDate.get(item.date)?.preceito === true }));
+  const monthCycleEvents = [
+    { date: cycle.dataCorte, label: 'Data de corte', emoji: '📌' },
+    { date: cycle.dataCrisma, label: 'Crisma', emoji: '🕊️' },
+    { date: cycle.proximaDataCorte, label: 'Próxima data de corte', emoji: '📌' },
+  ].filter(item => item.date?.startsWith(monthPrefix));
   const pngEvents = [...monthHolidays, ...monthSolemnities].sort((a, b) => a.date.localeCompare(b.date));
 
   const setPrecept = async (item, checked) => {
@@ -223,27 +254,33 @@ export default function Cronograma() {
           const solemnity = solemnityByDate.get(cell.date);
           const preceito = preceptByDate.get(cell.date)?.preceito === true;
           const hasMeeting = item?.hasMeeting;
-          return <button key={cell.date} type="button" onClick={() => cell.sunday && openDay(cell.date)} disabled={!cell.sunday} aria-label={`${formatDay(cell.date)}${holiday ? `, feriado: ${holiday.name}` : ''}${solemnity ? `, solenidade: ${solemnity.name}` : ''}${preceito ? ', missa de preceito confirmada' : ''}${hasMeeting ? ', com encontro' : ''}`} className={`relative flex min-h-16 flex-col rounded-lg border p-1.5 text-left transition-all sm:min-h-24 sm:p-2 ${holiday ? 'border-amber-300 bg-amber-50' : hasMeeting ? typeId === 'padrao' ? 'border-navy-300 bg-navy-50' : 'border-gold-300 bg-gold-50' : 'border-gray-100 bg-white'} ${cell.sunday ? 'cursor-pointer hover:-translate-y-0.5 hover:shadow-md' : 'cursor-default'} disabled:opacity-100`}>
-            <span className={`text-sm font-semibold ${cell.sunday ? 'text-navy-800' : 'text-gray-600'}`}>{cell.day}</span>
-            {holiday && <span title={holiday.name} className="mt-1 truncate text-[10px] font-semibold text-amber-800 sm:text-xs">Feriado</span>}
-            {solemnity && <span title={solemnity.name} className="mt-1 truncate text-[10px] font-semibold text-purple-800 sm:text-xs">{preceito ? 'Preceito' : 'Solenidade'}</span>}
-            {hasMeeting && <span className={`mt-auto rounded px-1 py-0.5 text-[10px] font-semibold sm:text-xs ${typeId === 'padrao' ? 'bg-navy-600 text-white' : 'bg-gold-400 text-navy-900'}`}>Encontro</span>}
+          const cycleEvents = cycleEventsForDate(cycle, cell.date);
+          const interactive = cell.sunday || Boolean(holiday || solemnity || cycleEvents.length);
+          return <button key={cell.date} type="button" onClick={() => interactive && openDay(cell.date)} disabled={!interactive} aria-label={`${formatDay(cell.date)}${holiday ? `, feriado: ${holiday.name}` : ''}${solemnity ? `, solenidade: ${solemnity.name}` : ''}${preceito ? ', missa de preceito confirmada' : ''}${cycleEvents.map(event => `, ${event.label}`).join('')}${hasMeeting ? ', com encontro' : ''}`} className={`relative flex min-h-24 min-w-0 flex-col gap-1 overflow-hidden rounded-lg border p-1 text-left transition-all sm:min-h-28 sm:p-2 ${solemnity ? 'border-purple-700 bg-purple-700 text-white' : cycleEvents.length ? 'border-rose-300 bg-rose-50' : holiday ? 'border-amber-300 bg-amber-50' : hasMeeting ? typeId === 'padrao' ? 'border-navy-300 bg-navy-50' : 'border-gold-300 bg-gold-50' : 'border-gray-100 bg-white'} ${interactive ? 'cursor-pointer hover:-translate-y-0.5 hover:shadow-md' : 'cursor-default'} disabled:opacity-100`}>
+            <span className={`text-sm font-bold ${solemnity ? 'text-white' : cell.sunday ? 'text-navy-800' : 'text-gray-600'}`}>{cell.day}</span>
+            {cycleEvents.map(event => <span key={event.label} className={`w-full break-words text-[10px] font-bold leading-tight ${solemnity ? 'text-white' : 'text-rose-900'}`}>{event.emoji} {event.label}</span>)}
+            {solemnity && <span className="w-full break-words text-[10px] font-semibold leading-tight text-white" title={solemnity.name}>{solemnityEmoji(solemnity.name)} {solemnity.name}</span>}
+            {preceito && solemnity && <span className="w-full text-[9px] font-bold leading-tight text-purple-100">Preceito</span>}
+            {holiday && !solemnity && <span title={holiday.name} className="w-full break-words text-[10px] font-semibold leading-tight text-amber-900">🎉 {holiday.name}</span>}
+            {hasMeeting && <span className={`mt-auto w-full rounded px-0.5 py-0.5 text-center text-[10px] font-semibold leading-tight sm:text-xs ${solemnity ? 'bg-purple-950 text-white' : typeId === 'padrao' ? 'bg-navy-600 text-white' : 'bg-gold-400 text-navy-900'}`}><span className="sm:hidden">Enc.</span><span className="hidden sm:inline">Encontro</span></span>}
             {cell.sunday && !item && !holiday && <span className="mt-auto hidden text-[10px] text-gray-400 sm:block">{isCoordenacao ? 'Planejar' : 'Sem encontro'}</span>}
           </button>;
         })}</div>
-        <div className="mt-4 flex flex-wrap gap-4 text-xs text-gray-600"><span><i className="mr-1 inline-block h-3 w-3 rounded bg-amber-200"/>Feriado — sugestão de pausa</span><span>Solenidade litúrgica</span><span>Preceito confirmado pela coordenação</span><span><i className="mr-1 inline-block h-3 w-3 rounded" style={{ background: type.color }}/>Encontro programado</span></div>
+        <div className="mt-4 flex flex-wrap gap-3 text-xs text-gray-600"><span><i className="mr-1 inline-block h-3 w-3 rounded bg-amber-200"/>Feriado — sugestão de pausa</span><span><i className="mr-1 inline-block h-3 w-3 rounded bg-purple-700"/>Solenidade litúrgica</span><span>📌 Data de corte</span><span>🕊️ Crisma</span><span><i className="mr-1 inline-block h-3 w-3 rounded" style={{ background: type.color }}/>Encontro programado</span></div>
         {holidayStatus === 'fallback' && <p className="mt-3 text-xs text-amber-800">Feriados externos indisponíveis. Exibindo a lista local de reserva.</p>}
       </section>
 
+      {monthCycleEvents.length > 0 && <section className="card"><h2 className="section-title mb-3">Datas do ciclo neste mês</h2><ul className="space-y-2">{monthCycleEvents.map(item => <li key={`${item.date}-${item.label}`} className="rounded-lg bg-rose-50 px-3 py-2 text-sm font-medium text-rose-950">{item.emoji} {formatDay(item.date)} · {item.label}</li>)}</ul></section>}
+
       <section className="card"><h2 className="section-title mb-3">Encontros do mês</h2>{scheduled.length ? <ul className="space-y-2">{scheduled.map(item => <li key={item.id}><button type="button" onClick={() => openDay(item.date)} className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg border border-gray-100 px-3 py-2 text-left hover:bg-gray-50"><span className="font-semibold text-navy-700">{formatDay(item.date)}</span><span className="text-sm text-gray-600">Ver detalhes</span></button></li>)}</ul> : <p className="text-sm text-gray-500">Nenhum encontro programado neste mês.</p>}</section>
 
-      <section className="card"><h2 className="section-title mb-1">Solenidades do mês</h2><p className="mb-3 text-sm text-gray-600">Sugestões do calendário litúrgico brasileiro. A coordenação confirma quais datas têm missa de preceito na paróquia.</p>{monthSolemnities.length ? <ul className="space-y-2">{monthSolemnities.map(item => <li key={item.date} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-purple-50 px-3 py-2 text-sm"><span>{formatDay(item.date)} · {item.name}</span>{isCoordenacao ? <label className="flex min-h-11 items-center gap-2 font-medium"><input type="checkbox" checked={item.preceito} disabled={saving} onChange={event => setPrecept(item, event.target.checked)} className="h-5 w-5 accent-navy-600"/>Missa de preceito</label> : item.preceito && <span className="font-semibold text-purple-800">Missa de preceito</span>}</li>)}</ul> : <p className="text-sm text-gray-500">Nenhuma solenidade sugerida para este mês.</p>}</section>
+      <section className="card"><h2 className="section-title mb-1">Solenidades do mês</h2><p className="mb-3 text-sm text-gray-600">Sugestões do calendário litúrgico brasileiro. A coordenação confirma quais datas têm missa de preceito na paróquia.</p>{monthSolemnities.length ? <ul className="space-y-2">{monthSolemnities.map(item => <li key={item.date} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-purple-50 px-3 py-2 text-sm"><span>{solemnityEmoji(item.name)} {formatDay(item.date)} · {item.name}</span>{isCoordenacao ? <label className="flex min-h-11 items-center gap-2 font-medium"><input type="checkbox" checked={item.preceito} disabled={saving} onChange={event => setPrecept(item, event.target.checked)} className="h-5 w-5 accent-navy-600"/>Missa de preceito</label> : item.preceito && <span className="font-semibold text-purple-800">Missa de preceito</span>}</li>)}</ul> : <p className="text-sm text-gray-500">Nenhuma solenidade sugerida para este mês.</p>}</section>
 
       {isCoordenacao && <section className="card"><h2 className="section-title mb-1">Feriados locais</h2><p className="mb-4 text-sm text-gray-600">Adicione feriados municipais ou da paróquia. O destaque amarelo é apenas uma recomendação; você decide se haverá encontro.</p><form onSubmit={saveLocalHoliday} className="flex flex-wrap items-end gap-2"><label className="min-w-36 flex-1 text-sm">Data<input type="date" required value={localForm.date} onChange={event => setLocalForm({ ...localForm, date: event.target.value })} className="input-field mt-1"/></label><label className="min-w-48 flex-[2] text-sm">Nome<input required maxLength={80} value={localForm.name} onChange={event => setLocalForm({ ...localForm, name: event.target.value })} className="input-field mt-1"/></label><button disabled={saving} className="btn-primary min-h-11"><Plus size={16}/>Adicionar</button></form><ul className="mt-3 space-y-1">{localHolidays.filter(item => item.date?.startsWith(`${view.year}-${String(view.month + 1).padStart(2, '0')}`)).map(item => <li key={item.id} className="flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm"><span>{formatDay(item.date)} · {item.name}</span><button type="button" aria-label={`Remover feriado de ${formatDay(item.date)}`} onClick={async () => { if (window.confirm('Remover este feriado local?')) await deleteDoc(doc(db, 'feriadosLocais', item.id)); }} className="touch-target text-red-700"><Trash2 size={16}/></button></li>)}</ul></section>}
 
       {error && <p role="alert" className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
 
-      {selected && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" role="presentation"><div role="dialog" aria-modal="true" aria-label={`Encontro de ${formatDay(selected)}`} className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-6"><div className="mb-4 flex items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide" style={{ color: type.color }}>{type.label}</p><h2 className="text-xl font-bold text-navy-700">Domingo, {formatDay(selected)}</h2></div><button type="button" aria-label="Fechar" onClick={() => setSelected(null)} className="touch-target rounded-lg hover:bg-gray-100"><X size={20}/></button></div>{holidayByDate.get(selected) && <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Feriado: {holidayByDate.get(selected).name}. Considere uma pausa; a decisão é da coordenação.</p>}{isCoordenacao ? <div className="space-y-4"><label className="flex min-h-11 items-center gap-3 text-sm font-medium text-navy-700"><input type="checkbox" checked={form.hasMeeting} onChange={event => setForm({ ...form, hasMeeting: event.target.checked })} className="h-5 w-5 accent-navy-600"/>Haverá encontro neste domingo</label>{form.hasMeeting && <><label className="block text-sm font-medium">Tema<input maxLength={120} value={form.theme} onChange={event => setForm({ ...form, theme: event.target.value })} className="input-field mt-1" placeholder="Ex.: Os dons do Espírito Santo"/></label><label className="block text-sm font-medium">Sugestão para o encontro<textarea maxLength={500} value={form.suggestion} onChange={event => setForm({ ...form, suggestion: event.target.value })} className="input-field mt-1 min-h-20"/></label><label className="block text-sm font-medium">Observações internas<textarea maxLength={500} value={form.notes} onChange={event => setForm({ ...form, notes: event.target.value })} className="input-field mt-1 min-h-20"/></label></>}<button type="button" disabled={saving} onClick={saveMeeting} className="btn-primary min-h-11"><Save size={17}/>{saving ? 'Salvando...' : 'Salvar encontro'}</button></div> : <div className="space-y-3 text-sm"><p className="font-semibold text-navy-700">{form.hasMeeting && meetingByDate.has(selected) ? 'Encontro programado' : 'Sem encontro programado'}</p>{form.theme && <p><strong>Tema:</strong> {form.theme}</p>}{form.suggestion && <p><strong>Sugestão:</strong> {form.suggestion}</p>}{form.notes && <p><strong>Observações:</strong> {form.notes}</p>}</div>}</div></div>}
+      {selected && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3" role="presentation"><div role="dialog" aria-modal="true" aria-label={`Detalhes de ${formatDay(selected)}`} className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl sm:p-6"><div className="mb-4 flex items-start justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-wide" style={{ color: type.color }}>{type.label}</p><h2 className="text-xl font-bold text-navy-700">{formatDay(selected)}</h2></div><button type="button" aria-label="Fechar" onClick={() => setSelected(null)} className="touch-target rounded-lg hover:bg-gray-100"><X size={20}/></button></div>{cycleEventsForDate(cycle, selected).map(event => <p key={event.label} className="mb-3 rounded-lg bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-950">{event.emoji} {event.label}</p>)}{solemnityByDate.get(selected) && <p className="mb-3 rounded-lg bg-purple-700 px-3 py-2 text-sm font-semibold text-white">{solemnityEmoji(solemnityByDate.get(selected).name)} {solemnityByDate.get(selected).name}{preceptByDate.get(selected)?.preceito ? ' · Missa de preceito' : ''}</p>}{holidayByDate.get(selected) && <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">Feriado: {holidayByDate.get(selected).name}. Considere uma pausa; a decisão é da coordenação.</p>}{new Date(`${selected}T12:00:00`).getDay() === 0 && (isCoordenacao ? <div className="space-y-4"><label className="flex min-h-11 items-center gap-3 text-sm font-medium text-navy-700"><input type="checkbox" checked={form.hasMeeting} onChange={event => setForm({ ...form, hasMeeting: event.target.checked })} className="h-5 w-5 accent-navy-600"/>Haverá encontro neste domingo</label>{form.hasMeeting && <><label className="block text-sm font-medium">Tema<input maxLength={120} value={form.theme} onChange={event => setForm({ ...form, theme: event.target.value })} className="input-field mt-1" placeholder="Ex.: Os dons do Espírito Santo"/></label><label className="block text-sm font-medium">Sugestão para o encontro<textarea maxLength={500} value={form.suggestion} onChange={event => setForm({ ...form, suggestion: event.target.value })} className="input-field mt-1 min-h-20"/></label><label className="block text-sm font-medium">Observações internas<textarea maxLength={500} value={form.notes} onChange={event => setForm({ ...form, notes: event.target.value })} className="input-field mt-1 min-h-20"/></label></>}<button type="button" disabled={saving} onClick={saveMeeting} className="btn-primary min-h-11"><Save size={17}/>{saving ? 'Salvando...' : 'Salvar encontro'}</button></div> : <div className="space-y-3 text-sm"><p className="font-semibold text-navy-700">{form.hasMeeting && meetingByDate.has(selected) ? 'Encontro programado' : 'Sem encontro programado'}</p>{form.theme && <p><strong>Tema:</strong> {form.theme}</p>}{form.suggestion && <p><strong>Sugestão:</strong> {form.suggestion}</p>}{form.notes && <p><strong>Observações:</strong> {form.notes}</p>}</div>)}</div></div>}
     </div>
   );
 }
