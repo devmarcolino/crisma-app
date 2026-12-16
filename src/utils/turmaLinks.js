@@ -21,3 +21,23 @@ export const MISSING_DOCUMENTS = [
 export function missingDocuments(crismando) {
   return MISSING_DOCUMENTS.filter(([key]) => !crismando[key]).map(([, label]) => label);
 }
+
+export function recordAlerts(crismando) {
+  const alerts = [];
+  if (!crismando.fichaUrl?.trim()) alerts.push({ id: 'ficha', label: 'Ficha sem link no Drive', shortLabel: 'Ficha não vinculada', tone: 'red' });
+  for (const [key, label] of MISSING_DOCUMENTS) {
+    if (!crismando[key]) alerts.push({ id: key, label: `Falta ${label}`, shortLabel: label, tone: 'amber' });
+  }
+  if (!crismando.lgpdAssinado) alerts.push({ id: 'lgpd', label: 'Termo LGPD pendente', shortLabel: 'LGPD pendente', tone: 'amber' });
+  return alerts;
+}
+
+export function recordAlertCounts(crismandos) {
+  return crismandos.reduce((counts, crismando) => {
+    const alerts = recordAlerts(crismando);
+    if (alerts.some(item => item.id === 'ficha')) counts.withoutFicha++;
+    if (alerts.some(item => item.id !== 'ficha' && item.id !== 'lgpd')) counts.withMissingDocuments++;
+    if (alerts.some(item => item.id === 'lgpd')) counts.withoutLgpd++;
+    return counts;
+  }, { withoutFicha: 0, withMissingDocuments: 0, withoutLgpd: 0 });
+}

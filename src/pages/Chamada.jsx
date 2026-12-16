@@ -4,6 +4,8 @@ import { db } from '../firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { Printer, ClipboardList, MessageCircle, Save, Download } from 'lucide-react';
 import { escapeHtml } from '../utils/escapeHtml';
+import { recordAlertCounts, recordAlerts } from '../utils/turmaLinks';
+import RecordAlerts from '../components/RecordAlerts';
 
 function whatsappUrl(tel, nome) {
   const num = tel.replace(/\D/g, '');
@@ -34,7 +36,7 @@ function fmtDataLonga(iso) {
   return new Date(iso + 'T12:00:00').toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', year: 'numeric' });
 }
 
-const LINHAS_POR_PAGINA = 25;
+const LINHAS_POR_PAGINA = 14;
 
 function localDateKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -61,6 +63,7 @@ function gerarHTMLImpressao({ turma, membros, domingos, presencas, dataInicio, d
         if (s === 'P') p++; else if (s === 'F') f++;
       });
       const bg = i % 2 === 0 ? '#ffffff' : '#f9fafb';
+      const alerts = recordAlerts(m).map(item => item.label);
       const colunas = domingos.map(d => {
         const s = presencas[d]?.[m.id] || '';
         const bgCell = s === 'P' ? '#dcfce7' : s === 'F' ? '#fee2e2' : '#ffffff';
@@ -68,7 +71,7 @@ function gerarHTMLImpressao({ turma, membros, domingos, presencas, dataInicio, d
         return `<td style="border:1px solid #ccc;text-align:center;width:${colWidth}px;background:${bgCell};color:${color};font-weight:bold;font-size:11px;">${s}</td>`;
       }).join('');
       return `<tr style="background:${bg};">
-        <td style="border:1px solid #ccc;padding:4px 6px;font-size:11px;white-space:nowrap;">${pi * LINHAS_POR_PAGINA + i + 1}. ${escapeHtml(m.nome)}</td>
+        <td style="border:1px solid #ccc;padding:4px 6px;font-size:11px;min-width:170px;max-width:245px;">${pi * LINHAS_POR_PAGINA + i + 1}. ${escapeHtml(m.nome)}${alerts.length ? `<div style="margin-top:2px;font-size:8px;line-height:1.2;color:#92400e;">${alerts.map(escapeHtml).join(' · ')}</div>` : ''}</td>
         ${colunas}
         <td style="border:1px solid #ccc;text-align:center;color:#15803d;font-weight:bold;font-size:11px;background:#f0fdf4;">${p || ''}</td>
         <td style="border:1px solid #ccc;text-align:center;color:#dc2626;font-weight:bold;font-size:11px;background:#fef2f2;">${f || ''}</td>
@@ -228,6 +231,7 @@ export default function Chamada() {
   const membros = crismandos
     .filter(c => turmaAtual?.crismandoIds?.includes(c.id))
     .sort((a, b) => a.nome.localeCompare(b.nome));
+  const pending = recordAlertCounts(membros);
 
   // domingos computados do período — sem causar re-fetch
   const domingos = getDomingos(dataInicio, dataFim);
@@ -300,15 +304,15 @@ export default function Chamada() {
   const exportarChamadaXLS = async () => {
     if (!turmaId || membros.length === 0) return alert('Selecione uma turma com alunos.');
     const XLSX = await import('xlsx');
-    const cabecalho = ['Nº', 'Nome', ...domingos.map(fmtData), 'Total P', 'Total F', '% Presença'];
+    const cabecalho = ['Nº', 'Nome', 'Pendências', ...domingos.map(fmtData), 'Total P', 'Total F', '% Presença'];
     const linhas = membros.map((m, i) => {
       const { p, f } = statsAluno(m.id);
       const total = p + f;
       const pct = total > 0 ? Math.round((p / total) * 100) + '%' : '—';
-      return [i + 1, m.nome, ...domingos.map(d => presencas[d]?.[m.id] || ''), p, f, pct];
+      return [i + 1, m.nome, recordAlerts(m).map(item => item.label).join('; '), ...domingos.map(d => presencas[d]?.[m.id] || ''), p, f, pct];
     });
     const ws = XLSX.utils.aoa_to_sheet([cabecalho, ...linhas]);
-    ws['!cols'] = [{ wch: 4 }, { wch: 30 }, ...domingos.map(() => ({ wch: 6 })), { wch: 8 }, { wch: 8 }, { wch: 10 }];
+    ws['!cols'] = [{ wch: 4 }, { wch: 30 }, { wch: 65 }, ...domingos.map(() => ({ wch: 6 })), { wch: 8 }, { wch: 8 }, { wch: 10 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Chamada');
     XLSX.writeFile(wb, `chamada_${turmaAtual?.nome || 'turma'}_${dataInicio}_${dataFim}.xlsx`);
@@ -364,6 +368,7 @@ export default function Chamada() {
         </div>
       )}
       {loadError && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{loadError}</p>}
+      {turmaId && membros.length > 0 && (pending.withoutFicha > 0 || pending.withMissingDocuments > 0 || pending.withoutLgpd > 0) && <section aria-label="Pendências da turma" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"><p className="font-semibold">Pendências para lembrar na chamada</p><div className="mt-1 flex flex-wrap gap-x-4 gap-y-1"><span>📁 {pending.withoutFicha} sem link da ficha</span><span>⚠️ {pending.withMissingDocuments} com documentos pendentes</span><span>✍️ {pending.withoutLgpd} com termo LGPD pendente</span></div><p className="mt-1 text-xs">Confira os avisos ao lado de cada nome. A presença pode ser registrada normalmente.</p></section>}
 
       {/* MODO DIGITAL */}
       {turmaId && modo === 'digital' && (
@@ -379,7 +384,7 @@ export default function Chamada() {
                   <table className="text-sm border-collapse" style={{ minWidth: 'max-content', width: '100%' }}>
                     <thead>
                       <tr>
-                        <th className="bg-navy-700 text-white px-4 py-3 text-left font-semibold border-r border-navy-600 sticky left-0 z-20" style={{ minWidth: 200 }}>
+                        <th className="bg-navy-700 text-white px-4 py-3 text-left font-semibold border-r border-navy-600 sticky left-0 z-20" style={{ minWidth: 270 }}>
                           Crismando
                         </th>
                         {domingos.map(d => (
@@ -397,9 +402,9 @@ export default function Chamada() {
                         const tel = m.telefone?.replace(/\D/g, '');
                         return (
                           <tr key={m.id} className={i % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
-                            <td className="sticky left-0 z-10 px-4 py-2 border-r border-gray-200 font-medium text-navy-800 bg-inherit" style={{ minWidth: 200 }}>
+                            <td className="sticky left-0 z-10 px-3 py-2 border-r border-gray-200 font-medium text-navy-800 bg-inherit" style={{ minWidth: 270, maxWidth: 310 }}>
                               <div className="flex items-center gap-2">
-                                <span className="truncate" style={{ maxWidth: 155 }}>{m.nome}</span>
+                                <span className="min-w-0 break-words">{m.nome}</span>
                                 {tel && (
                                   <a href={whatsappUrl(tel, m.nome)} target="_blank" rel="noopener noreferrer"
                                     className="text-green-500 hover:text-green-600 shrink-0" title="WhatsApp">
@@ -407,6 +412,7 @@ export default function Chamada() {
                                   </a>
                                 )}
                               </div>
+                              <div className="mt-1.5 font-normal"><RecordAlerts crismando={m}/></div>
                             </td>
                             {domingos.map(d => {
                               const status = presencas[d]?.[m.id] || '';

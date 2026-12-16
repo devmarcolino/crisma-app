@@ -4,8 +4,9 @@ import { db } from '../firebase';
 import { normalizeSearch } from '../utils/search';
 import { cycleYearForEnrollment } from '../utils/cycle';
 import { useAuth } from '../contexts/AuthContext';
-import { turmaAssignments } from '../utils/turmaLinks';
+import { catequistaIds, turmaAssignments } from '../utils/turmaLinks';
 import { accessApi } from '../utils/accessApi';
+import RecordAlerts from '../components/RecordAlerts';
 import { Plus, Search, Edit2, Trash2, MessageCircle, ExternalLink, X, FileText, ChevronDown, ChevronUp, Users, Filter, Download } from 'lucide-react';
 
 const EMPTY = {
@@ -49,6 +50,7 @@ const FILTROS = [
   { id:'sacr_comunhao',    label:'Fará 1ª Comunhão' },
   { id:'sacr_crisma',      label:'Fará Crisma' },
   { id:'docs_incompletos', label:'Documentação incompleta' },
+  { id:'sem_ficha', label:'Ficha sem link no Drive' },
   { id:'sem_turma', label:'Sem turma' },
   { id:'turma_duplicada', label:'Em mais de uma turma' },
 ];
@@ -87,6 +89,7 @@ export default function Crismandos() {
   const assignments = turmaAssignments(turmas, 'crismando');
   const unassignedCount = lista.filter(c => c.ativo !== false && !assignments.has(c.id)).length;
   const duplicateCount = lista.filter(c => c.ativo !== false && (assignments.get(c.id)?.length || 0) > 1).length;
+  const withoutFichaCount = lista.filter(c => c.ativo !== false && !c.fichaUrl?.trim()).length;
 
   const aplicarFiltro = (c) => {
     if (filtro==='todos') return true;
@@ -103,6 +106,7 @@ export default function Crismandos() {
     if (filtro==='sacr_comunhao') return !!c.sacramentoPrimeiraComunhao;
     if (filtro==='sacr_crisma') return !!c.sacramentoCrisma;
     if (filtro==='docs_incompletos') return [c.batismo,c.primeiraComunhao,c.docsPadrinhos,c.comprovanteResidencia].some(v=>!v);
+    if (filtro==='sem_ficha') return !c.fichaUrl?.trim();
     if (filtro==='sem_turma') return !assignments.has(c.id);
     if (filtro==='turma_duplicada') return (assignments.get(c.id)?.length || 0) > 1;
     return true;
@@ -110,7 +114,7 @@ export default function Crismandos() {
 
   const searchTerm = normalizeSearch(busca);
   const filtrados = lista.filter(c =>
-    c.ativo!==false && aplicarFiltro(c) &&
+    c.ativo!==false && (isCoordenacao || (assignments.get(c.id) || []).some(t => catequistaIds(t).includes(user?.uid))) && aplicarFiltro(c) &&
     (normalizeSearch(c.nome).includes(searchTerm) || normalizeSearch(c.nomePais).includes(searchTerm))
   );
   const pageCount = Math.max(1, Math.ceil(filtrados.length / 20));
@@ -184,15 +188,16 @@ export default function Crismandos() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-navy-700">Crismandos</h1>
         <div className="flex gap-2">
-          <button onClick={exportarXLS} className="btn-secondary text-sm">
+          {isCoordenacao && <button onClick={exportarXLS} className="btn-secondary text-sm">
             <Download size={15}/>Exportar XLS
-          </button>
+          </button>}
           {isCoordenacao && <button onClick={()=>openForm()} className="btn-primary"><Plus size={16}/>Novo</button>}
         </div>
       </div>
 
       {isCoordenacao && unassignedCount > 0 && <button type="button" onClick={() => { setFiltro('sem_turma'); setPage(1); }} className="w-full rounded-xl border border-amber-300 bg-amber-50 p-3 text-left text-sm font-medium text-amber-900 hover:bg-amber-100">{unassignedCount} crismando{unassignedCount !== 1 ? 's' : ''} sem turma. Toque para conferir.</button>}
       {isCoordenacao && duplicateCount > 0 && <button type="button" onClick={() => { setFiltro('turma_duplicada'); setPage(1); }} className="w-full rounded-xl border border-amber-300 bg-amber-50 p-3 text-left text-sm font-medium text-amber-900 hover:bg-amber-100">{duplicateCount} crismando{duplicateCount !== 1 ? 's' : ''} em mais de uma turma. Toque para ver os nomes e as turmas.</button>}
+      {isCoordenacao && withoutFichaCount > 0 && <button type="button" onClick={() => { setFiltro('sem_ficha'); setPage(1); }} className="w-full rounded-xl border border-red-300 bg-red-50 p-3 text-left text-sm font-medium text-red-900 hover:bg-red-100">{withoutFichaCount} crismando{withoutFichaCount !== 1 ? 's' : ''} sem link da ficha no Drive. Toque para conferir.</button>}
 
       {/* Busca + Filtro */}
       <div className="space-y-2">
@@ -248,16 +253,17 @@ export default function Crismandos() {
                   <p className="font-medium text-navy-800 text-sm">{c.nome}</p>
                   <p className="text-xs text-gray-500 truncate">{linkedTurmas.map(t => t.nome).join(', ') || 'Sem turma'} · {c.nomePais||'—'}</p>
                   {linkedTurmas.length > 1 && <p className="mt-1 text-xs font-semibold text-amber-800">Em mais de uma turma: {linkedTurmas.map(t=>t.nome).join(', ')}</p>}
+                  <div className="mt-1.5"><RecordAlerts crismando={c} compact/></div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${ok===4?'bg-green-100 text-green-700':ok>0?'bg-yellow-100 text-yellow-700':'bg-red-100 text-red-700'}`}>Docs {ok}/4</span>
-                  {!c.lgpdAssinado && <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-yellow-100 text-yellow-700">LGPD</span>}
                   {isOpen?<ChevronUp size={14} className="text-gray-400"/>:<ChevronDown size={14} className="text-gray-400"/>}
                 </div>
               </button>
 
               {isOpen && (
                 <div className="border-t border-gray-100 px-4 py-4 bg-gray-50 space-y-4">
+                  <div><p className="mb-2 text-xs font-semibold uppercase text-gray-500">Pendências</p><RecordAlerts crismando={c}/></div>
                   {linkedTurmas.length > 1 && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900">Este crismando está vinculado a {linkedTurmas.map(t=>t.nome).join(', ')}. Corrija o vínculo na aba Turmas.</p>}
                   <div className="grid grid-cols-2 gap-3 text-sm">
                     <div><p className="text-xs text-gray-400">Nascimento</p><p className="font-medium">{c.dataNascimento?new Date(c.dataNascimento+'T12:00:00').toLocaleDateString('pt-BR'):'—'}</p></div>
@@ -273,7 +279,7 @@ export default function Crismandos() {
                       <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${c.lgpdAssinado?'bg-green-100 text-green-700':'bg-yellow-100 text-yellow-700'}`}>LGPD</span>
                     </div>
                   </div>
-                  {c.fichaUrl && <a href={c.fichaUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-navy-600 text-sm hover:underline w-fit"><FileText size={14}/>Ver Ficha no Drive <ExternalLink size={12}/></a>}
+                  {isCoordenacao && c.fichaUrl && <a href={c.fichaUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 text-navy-600 text-sm hover:underline w-fit"><FileText size={14}/>Ver Ficha no Drive <ExternalLink size={12}/></a>}
                   <div className="flex flex-wrap gap-2 pt-1">
                     {tel && <a href={whatsappUrl(tel,c.nome)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 px-3 py-1.5 bg-green-500 hover:bg-green-600 text-white text-xs font-medium rounded-lg transition-colors"><MessageCircle size={13}/>WhatsApp</a>}
                     {isCoordenacao && <>
