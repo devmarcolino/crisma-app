@@ -14,7 +14,7 @@ function formatDay(date) {
   return new Date(`${date}T12:00:00`).toLocaleDateString('pt-BR', { day: '2-digit', month: 'long' });
 }
 
-function downloadMonthPng({ year, month, type, meetings, holidays }) {
+async function downloadMonthPng({ year, month, type, meetings, holidays }) {
   const canvas = document.createElement('canvas');
   const width = 1200;
   const rows = Math.max(1, Math.ceil(meetings.length / 2));
@@ -27,18 +27,21 @@ function downloadMonthPng({ year, month, type, meetings, holidays }) {
   ctx.scale(2, 2);
   ctx.fillStyle = '#f6f8fb';
   ctx.fillRect(0, 0, width, height);
-  ctx.fillStyle = '#142d47';
+  ctx.fillStyle = '#3d271a';
   ctx.fillRect(0, 0, width, 198);
-  ctx.fillStyle = '#d8ba66';
+  ctx.fillStyle = '#d9963b';
   ctx.fillRect(0, 194, width, 4);
   ctx.textBaseline = 'top';
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 26px Inter, Arial, sans-serif';
-  ctx.fillText('PARÓQUIA SÃO JOÃO CLÍMACO', 64, 43);
+  let brand;
+  try { brand = new Image(); brand.src = '/brand-logo.png'; await brand.decode(); ctx.drawImage(brand, 52, 20, 155, 155); } catch { brand = null; }
+  const titleX = brand ? 225 : 64;
+  ctx.fillText('PARÓQUIA SÃO JOÃO CLÍMACO', titleX, 43);
   ctx.font = '700 48px Inter, Arial, sans-serif';
-  ctx.fillText('Encontros de Crisma', 64, 82);
+  ctx.fillText('Encontros de Crisma', titleX, 82);
   ctx.font = '400 24px Inter, Arial, sans-serif';
-  ctx.fillText(`${type.label}  •  ${monthLabel(year, month)}`, 64, 146);
+  ctx.fillText(`${type.label}  •  ${monthLabel(year, month)}`, titleX, 146);
   ctx.fillStyle = '#334155';
   ctx.font = '500 23px Inter, Arial, sans-serif';
   ctx.fillText('Dias com encontro', 64, 235);
@@ -56,7 +59,7 @@ function downloadMonthPng({ year, month, type, meetings, holidays }) {
     ctx.fill();
     ctx.fillStyle = type.color;
     ctx.fillRect(x, y, 9, 112);
-    ctx.fillStyle = '#142d47';
+    ctx.fillStyle = '#3d271a';
     ctx.font = '700 31px Inter, Arial, sans-serif';
     ctx.fillText(formatDay(item.date), x + 35, y + 24);
     ctx.fillStyle = '#64748b';
@@ -199,7 +202,7 @@ export default function Cronograma() {
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div><h1 className="flex items-center gap-2 text-2xl font-bold text-navy-700"><CalendarDays size={25}/>Cronograma</h1><p className="mt-1 text-sm text-gray-600">Planeje os domingos e compartilhe os dias de encontro com as famílias.</p></div>
-        <button type="button" onClick={() => { try { downloadMonthPng({ year: view.year, month: view.month, type, meetings: scheduled, holidays: pngEvents }); } catch (error) { setError(error.message); } }} className="btn-secondary min-h-11 text-sm"><Download size={17}/>Baixar PNG para os pais</button>
+        <button type="button" onClick={async () => { try { await downloadMonthPng({ year: view.year, month: view.month, type, meetings: scheduled, holidays: pngEvents }); } catch (error) { setError(error.message); } }} className="btn-secondary min-h-11 text-sm"><Download size={17}/>Baixar PNG para os pais</button>
       </div>
 
       <div role="tablist" aria-label="Tipo de cronograma" className="grid grid-cols-2 gap-2 rounded-xl bg-white p-1 shadow-sm">

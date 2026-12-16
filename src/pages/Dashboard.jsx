@@ -47,7 +47,7 @@ export default function Dashboard() {
       <div>
         <div className="flex items-center justify-between mb-4"><h2 className="section-title mb-0 flex items-center gap-2"><Bell size={18} className="text-gold-500"/>Mural de Avisos</h2>{isCoordenacao&&<a href="/avisos" className="text-xs text-navy-500 hover:text-navy-700 font-medium flex items-center gap-1">Gerenciar <ExternalLink size={12}/></a>}</div>
         {avisos.length===0?<div className="card text-center py-10"><MessageSquare size={32} className="text-gray-300 mx-auto mb-2"/><p className="text-gray-400 text-sm">Nenhum aviso publicado ainda.</p></div>:
-        <div className="space-y-3">{avisos.map(a=><div key={a.id} className="card border-l-4 border-l-gold-400"><div className="flex items-start justify-between gap-4"><div className="flex-1"><h3 className="font-semibold text-navy-700 text-sm">{a.titulo}</h3><p className="text-gray-600 text-sm mt-1 whitespace-pre-line">{a.texto}</p></div><span className="text-xs text-gray-400 shrink-0">{fmt(a.criadoEm)}</span></div>{a.autor&&<p className="text-xs text-gray-400 mt-2">— {a.autor}</p>}</div>)}</div>}
+        <div className="space-y-3">{avisos.map(a=><div key={a.id} className="card border-l-4 border-l-gold-400"><div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4"><div className="min-w-0 flex-1"><h3 className="font-semibold text-navy-700 text-sm">{a.titulo}</h3><p className="text-gray-600 text-sm mt-1 whitespace-pre-line">{a.texto}</p></div><span className="text-xs text-gray-500 sm:shrink-0">{fmt(a.criadoEm)}</span></div>{a.autor&&<p className="text-xs text-gray-500 mt-2">— {a.autor}</p>}</div>)}</div>}
       </div>
     </div>
   );

@@ -11,7 +11,6 @@ function whatsappUrl(tel, nome) {
   const msg = encodeURIComponent(`Olá! Sentimos a falta do ${nome} no encontro de hoje da Crisma na Paróquia São João Clímaco. Está tudo bem?`);
   return `https://wa.me/${full}?text=${msg}`;
 }
-
 function getDomingos(inicio, fim) {
   if (!inicio || !fim) return [];
   const domingos = [];
@@ -88,15 +87,15 @@ function gerarHTMLImpressao({ turma, membros, domingos, presencas, dataInicio, d
     }).join('');
 
     const cabecalhoColunas = domingos.map(d =>
-      `<th style="border:1px solid #9ca3af;padding:4px 2px;text-align:center;font-size:9px;background:#1a3a5c;color:white;width:${colWidth}px;">${fmtData(d)}</th>`
+      `<th style="border:1px solid #9ca3af;padding:4px 2px;text-align:center;font-size:9px;background:#57351f;color:white;width:${colWidth}px;">${fmtData(d)}</th>`
     ).join('');
 
     const pageBreak = pi < paginas.length - 1 ? 'page-break-after:always;' : '';
 
     return `
     <div style="${pageBreak}padding:20px;font-family:Arial,sans-serif;">
-      <div style="text-align:center;border-bottom:2px solid #1a3a5c;padding-bottom:10px;margin-bottom:12px;">
-        <div style="font-size:16px;font-weight:bold;color:#1a3a5c;">Paróquia São João Clímaco</div>
+      <div style="text-align:center;border-bottom:2px solid #57351f;padding-bottom:10px;margin-bottom:12px;">
+        <div style="font-size:16px;font-weight:bold;color:#57351f;">Paróquia São João Clímaco</div>
         <div style="font-size:13px;font-weight:600;margin-top:3px;">Lista de Presença — Crisma</div>
         <div style="font-size:10px;color:#374151;margin-top:5px;">
           Turma: <b>${escapeHtml(turma?.nome || '—')}</b> &nbsp;|&nbsp;
@@ -112,7 +111,7 @@ function gerarHTMLImpressao({ turma, membros, domingos, presencas, dataInicio, d
       <table style="width:100%;border-collapse:collapse;table-layout:auto;">
         <thead>
           <tr>
-            <th style="border:1px solid #9ca3af;padding:5px 8px;text-align:left;font-size:10px;background:#1a3a5c;color:white;">Crismando</th>
+            <th style="border:1px solid #9ca3af;padding:5px 8px;text-align:left;font-size:10px;background:#57351f;color:white;">Crismando</th>
             ${cabecalhoColunas}
             <th style="border:1px solid #9ca3af;padding:4px;text-align:center;font-size:9px;background:#0e2032;color:white;width:28px;">P</th>
             <th style="border:1px solid #9ca3af;padding:4px;text-align:center;font-size:9px;background:#0e2032;color:white;width:28px;">F</th>

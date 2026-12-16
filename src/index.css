@@ -14,32 +14,58 @@
 }
 
 @keyframes page-in {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes brand-in {
+  from { opacity: 0; transform: translateY(12px) scale(.92); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes brand-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes reveal-up {
+  from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
 
 .mobile-panel { animation: panel-in 180ms ease-out both; }
 .mobile-scrim { animation: fade-in 180ms ease-out both; }
 .page-content { animation: page-in 240ms ease-out both; }
+.page-content > :is(div, main) > :is(section, .card, header, div) { animation: reveal-up 400ms ease-out both; }
+.page-content > :is(div, main) > :nth-child(2) { animation-delay: 55ms; }
+.page-content > :is(div, main) > :nth-child(3) { animation-delay: 100ms; }
+.page-content > :is(div, main) > :nth-child(4) { animation-delay: 145ms; }
+.brand-mark { animation: brand-in 520ms cubic-bezier(.2,.8,.2,1) both; }
+.login-brand-mark { animation: brand-in 520ms cubic-bezier(.2,.8,.2,1) both, brand-float 5s ease-in-out 520ms infinite; }
+.login-backdrop { background: radial-gradient(circle at 16% 20%, rgba(217,150,59,.23), transparent 30%), radial-gradient(circle at 85% 82%, rgba(217,150,59,.18), transparent 35%), linear-gradient(135deg, #2b1b13, #57351f 55%, #3d271a); }
 .nav-item { transition: background-color 160ms ease, color 160ms ease, transform 160ms ease; }
-.nav-item:hover { transform: translateX(2px); }
-.card { transition: box-shadow 180ms ease, transform 180ms ease; }
-@media (hover: hover) { .card:hover { box-shadow: 0 8px 24px rgba(20, 45, 71, .08); } }
+.nav-item:hover { transform: translateX(3px); }
+.nav-item svg { transition: transform 180ms ease; }
+.nav-item:hover svg { transform: scale(1.12) rotate(-5deg); }
+.card { transition: box-shadow 220ms ease, transform 220ms ease, border-color 220ms ease; }
+@media (hover: hover) { .card:hover { box-shadow: 0 12px 30px rgba(61, 39, 26, .10); transform: translateY(-2px); border-color: #edddca; } }
+.btn-primary, .btn-secondary, .btn-gold { transition: background-color 180ms ease, transform 180ms ease, box-shadow 180ms ease; }
+@media (hover: hover) { .btn-primary:hover, .btn-secondary:hover, .btn-gold:hover { transform: translateY(-2px); box-shadow: 0 6px 14px rgba(61, 39, 26, .14); } }
+.btn-primary:active, .btn-secondary:active, .btn-gold:active { transform: translateY(0) scale(.98); }
 .touch-target { display: inline-flex; min-width: 44px; min-height: 44px; align-items: center; justify-content: center; }
-:focus-visible { outline: 3px solid #d2aa44; outline-offset: 2px; }
+:focus-visible { outline: 3px solid #b87324; outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .mobile-panel, .mobile-scrim, .page-content { animation: none; }
-  .nav-item { transition: none; }
-  .nav-item:hover { transform: none; }
-  .card { transition: none; }
+  .mobile-panel, .mobile-scrim, .page-content, .brand-mark, .login-brand-mark, .page-content > :is(div, main) > * { animation: none !important; }
+  .nav-item, .nav-item svg, .card, .btn-primary, .btn-secondary, .btn-gold { transition: none; }
+  .nav-item:hover, .nav-item:hover svg, .card:hover, .btn-primary:hover, .btn-secondary:hover, .btn-gold:hover { transform: none; }
 }
 @layer components {
-  .btn-primary{@apply bg-navy-600 hover:bg-navy-700 text-white font-medium px-4 py-2 rounded-lg transition-colors duration-200 flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed;}
+  .btn-primary{@apply bg-navy-600 hover:bg-navy-700 text-white font-medium px-4 py-2 rounded-lg flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed;}
   .btn-secondary{@apply bg-white hover:bg-gray-50 text-navy-600 border border-navy-200 font-medium px-4 py-2 rounded-lg transition-colors duration-200 flex items-center gap-2;}
-  .btn-gold{@apply bg-gold-400 hover:bg-gold-500 text-white font-medium px-4 py-2 rounded-lg transition-colors duration-200 flex items-center gap-2;}
+  .btn-gold{@apply bg-gold-400 hover:bg-gold-300 text-navy-900 font-medium px-4 py-2 rounded-lg flex items-center gap-2;}
   .btn-danger{@apply bg-red-500 hover:bg-red-600 text-white font-medium px-4 py-2 rounded-lg transition-colors duration-200 flex items-center gap-2;}
   .input-field{@apply w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-navy-400 focus:border-transparent transition-all;}
-  .card{@apply bg-white rounded-xl shadow-sm border border-gray-100 p-5;}
+  .card{@apply bg-white rounded-xl shadow-sm border border-navy-100 p-5;}
   .section-title{@apply text-lg font-semibold text-navy-700 mb-4;}
 }

@@ -1,6 +1,6 @@
 export const SCHEDULE_TYPES = [
-  { id: 'padrao', label: 'Cronograma Padrão', shortLabel: 'Padrão', color: '#1a3a5c' },
-  { id: 'novos', label: 'Crismandos mais novos', shortLabel: 'Mais novos', color: '#a8892d' },
+  { id: 'padrao', label: 'Cronograma Padrão', shortLabel: 'Padrão', color: '#57351f' },
+  { id: 'novos', label: 'Crismandos mais novos', shortLabel: 'Mais novos', color: '#b87324' },
 ];
 
 export function dateKey(year, month, day) {

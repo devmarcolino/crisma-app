@@ -22,7 +22,8 @@ export default function AccessLink({ kind }) {
     catch (cause) { setError(cause.message); }
     finally { setBusy(false); }
   }
-  return <main className="flex min-h-screen items-center justify-center bg-navy-700 p-4"><div className="card w-full max-w-md space-y-4">
+  return <main className="login-backdrop flex min-h-screen items-center justify-center p-4"><div className="card w-full max-w-md space-y-4">
+    <div className="rounded-xl bg-navy-700 p-2"><img src="/brand-logo.png" alt="Paróquia São João Clímaco" className="brand-mark mx-auto h-28 w-28 object-contain"/></div>
     <h1 className="text-2xl font-bold text-navy-700">{invite ? 'Criar acesso' : 'Nova senha'}</h1>
     {done ? <><p className="text-green-700">{invite ? 'Conta criada.' : 'Senha atualizada.'} Você já pode entrar.</p><Link className="btn-primary inline-flex min-h-11" to="/login">Entrar</Link></> : <form onSubmit={submit} className="space-y-4">
       {invite && <label className="block text-sm font-medium">Seu nome<input required minLength={2} maxLength={120} value={nome} onChange={event => setNome(event.target.value)} className="input-field mt-1" /></label>}
