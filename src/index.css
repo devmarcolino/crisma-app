@@ -13,11 +13,6 @@
   to { opacity: 1; }
 }
 
-@keyframes page-in {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
 @keyframes brand-in {
   from { opacity: 0; transform: translateY(12px) scale(.92); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -35,8 +30,8 @@
 
 .mobile-panel { animation: panel-in 180ms ease-out both; }
 .mobile-scrim { animation: fade-in 180ms ease-out both; }
-.page-content { animation: page-in 240ms ease-out both; }
-.page-content > :is(div, main) > :is(section, .card, header, div) { animation: reveal-up 400ms ease-out both; }
+.page-content { animation: fade-in 240ms ease-out both; }
+.page-content > :is(div, main) > :is(section, .card, header, div):not(.fixed) { animation: reveal-up 400ms ease-out both; }
 .page-content > :is(div, main) > :nth-child(2) { animation-delay: 55ms; }
 .page-content > :is(div, main) > :nth-child(3) { animation-delay: 100ms; }
 .page-content > :is(div, main) > :nth-child(4) { animation-delay: 145ms; }
