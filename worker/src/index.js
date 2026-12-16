@@ -1,4 +1,4 @@
-import { accessToken, authAdmin, getProfile, putProfile, requireCoordinator, hasOtherCoordinator, listTurmas, writeTurma, disableTurma } from './google.js';
+import { accessToken, authAdmin, getProfile, putProfile, requireCoordinator, hasOtherCoordinator, listTurmas, writeTurma, disableTurma, crismandoIsActive, moveCrismando } from './google.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
 const fail = (message, status = 400) => json({ error: message }, status);
@@ -117,6 +117,23 @@ async function manageTurma(env, actor, input, bearer, disable) {
   } finally { await env.DB.prepare("DELETE FROM management_lock WHERE name='turmas' AND holder=?").bind(holder).run(); }
 }
 
+async function changeCrismandoTurma(env, actor, input, bearer) {
+  const id = String(input.id || '');
+  const destinationId = input.turmaId == null || input.turmaId === '' ? null : String(input.turmaId);
+  if (!validId(id) || (destinationId && !validId(destinationId))) return fail('Crismando ou turma inválidos.');
+  const holder = randomToken();
+  const lock = await env.DB.prepare("INSERT INTO management_lock (name,holder,expires_at) VALUES ('turmas',?,?) ON CONFLICT(name) DO UPDATE SET holder=excluded.holder,expires_at=excluded.expires_at WHERE management_lock.expires_at<?").bind(holder, clock() + 60, clock()).run();
+  if (lock.meta.changes !== 1) return fail('Outra turma está sendo salva. Tente novamente.', 409);
+  try {
+    if (!await crismandoIsActive(env, id, bearer)) return fail('Crismando ativo não encontrado.', 404);
+    const turmas = await listTurmas(env, bearer);
+    if (destinationId && !turmas.some(turma => turma.id === destinationId && turma.ativo)) return fail('Turma ativa não encontrada.', 404);
+    await moveCrismando(env, id, destinationId, turmas, bearer);
+    await env.DB.prepare('INSERT INTO access_audit (actor_uid,target_uid,action,created_at) VALUES (?,?,?,?)').bind(actor.uid, id, `turma:${destinationId || 'sem_turma'}`, clock()).run();
+    return json({ ok: true });
+  } finally { await env.DB.prepare("DELETE FROM management_lock WHERE name='turmas' AND holder=?").bind(holder).run(); }
+}
+
 export default {
   async scheduled(_event, env) {
     await env.DB.prepare('DELETE FROM rate_limits WHERE expires_at<?').bind(clock()).run();
@@ -155,6 +172,7 @@ export default {
         else if (path === '/user/manage') response = await manageUser(env, actor, input, bearer);
         else if (path === '/turma/save') response = await manageTurma(env, actor, input, bearer, false);
         else if (path === '/turma/disable') response = await manageTurma(env, actor, input, bearer, true);
+        else if (path === '/crismando/move') response = await changeCrismandoTurma(env, actor, input, bearer);
         else response = fail('Rota não encontrada.', 404);
       }
       return finish(response);

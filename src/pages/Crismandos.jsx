@@ -5,6 +5,7 @@ import { normalizeSearch } from '../utils/search';
 import { cycleYearForEnrollment } from '../utils/cycle';
 import { useAuth } from '../contexts/AuthContext';
 import { turmaAssignments } from '../utils/turmaLinks';
+import { accessApi } from '../utils/accessApi';
 import { Plus, Search, Edit2, Trash2, MessageCircle, ExternalLink, X, FileText, ChevronDown, ChevronUp, Users, Filter, Download } from 'lucide-react';
 
 const EMPTY = {
@@ -56,6 +57,7 @@ export default function Crismandos() {
   const { isCoordenacao, user } = useAuth();
   const [lista, setLista] = useState([]);
   const [turmas, setTurmas] = useState([]);
+  const [turmasLoaded, setTurmasLoaded] = useState(false);
   const [busca, setBusca] = useState('');
   const [page, setPage] = useState(1);
   const [filtro, setFiltro] = useState('todos');
@@ -67,12 +69,15 @@ export default function Crismandos() {
   const [expandido, setExpandido] = useState(null);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(null);
+  const [selectedTurmaId, setSelectedTurmaId] = useState('');
+  const [initialTurmaId, setInitialTurmaId] = useState('');
+  const [formError, setFormError] = useState('');
 
   useEffect(() => {
     const unsub = onSnapshot(collection(db,'crismandos'), snap =>
       setLista(snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>a.nome.localeCompare(b.nome)))
     );
-    const unsubTurmas = onSnapshot(collection(db,'turmas'), snap => setTurmas(snap.docs.map(d => ({ id:d.id, ...d.data() }))));
+    const unsubTurmas = onSnapshot(collection(db,'turmas'), snap => { setTurmas(snap.docs.map(d => ({ id:d.id, ...d.data() }))); setTurmasLoaded(true); });
     getDoc(doc(db,'config','geral')).then(snap => {
       if (snap.exists()&&snap.data().dataCorte) setDataCorte(snap.data().dataCorte);
     });
@@ -112,18 +117,34 @@ export default function Crismandos() {
   const currentPage = Math.min(page, pageCount);
   const visibleRows = filtrados.slice((currentPage - 1) * 20, currentPage * 20);
 
-  const openForm = (c=null) => { setForm(c?{...EMPTY,...c}:EMPTY); setEditId(c?.id||null); setShowForm(true); };
+  const openForm = (c=null) => {
+    setForm(c?{...EMPTY,...c}:EMPTY);
+    setEditId(c?.id||null);
+    const linked = c ? assignments.get(c.id) || [] : [];
+    const turmaId = linked.length > 1 ? '__choose__' : linked[0]?.id || '';
+    setSelectedTurmaId(turmaId);
+    setInitialTurmaId(turmaId);
+    setFormError('');
+    setShowForm(true);
+  };
   const tog = f => setForm(p=>({...p,[f]:!p[f]}));
 
   const handleSave = async () => {
-    if (!form.nome.trim()) return alert('Nome é obrigatório.');
+    if (!form.nome.trim()) { setFormError('Informe o nome do crismando.'); return; }
+    if (editId && selectedTurmaId === '__choose__') { setFormError('Escolha uma turma para resolver o vínculo duplicado.'); return; }
     setSaving(true);
+    setFormError('');
+    let turmaMoved = false;
     try {
       const data = {...form, telefone:form.telefone.replace(/\D/g,'')};
-      if (editId) await updateDoc(doc(db,'crismandos',editId), data);
+      if (editId) {
+        if (selectedTurmaId !== initialTurmaId) { await accessApi('/crismando/move', { id: editId, turmaId: selectedTurmaId }); turmaMoved = true; }
+        await updateDoc(doc(db,'crismandos',editId), data);
+      }
       else { const dataCadastro = new Date().toISOString(); await addDoc(collection(db,'crismandos'), {...data, dataCadastro, cicloAno:cycleYearForEnrollment(dataCadastro,dataCorte)}); }
       setShowForm(false);
-    } finally { setSaving(false); }
+    } catch (cause) { setFormError(turmaMoved ? 'A turma foi alterada, mas os demais dados não foram salvos. Reabra o cadastro e confira.' : cause.message || 'Não foi possível salvar. Confira sua conexão.'); }
+    finally { setSaving(false); }
   };
 
   const docOk = c => [c.batismo,c.primeiraComunhao,c.docsPadrinhos,c.comprovanteResidencia].filter(Boolean).length;
@@ -256,7 +277,7 @@ export default function Crismandos() {
                   <div className="flex flex-wrap gap-2 pt-1">
                     {tel && <a href={whatsappUrl(tel,c.nome)} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 px-3 py-1.5 bg-green-500 hover:bg-green-600 text-white text-xs font-medium rounded-lg transition-colors"><MessageCircle size={13}/>WhatsApp</a>}
                     {isCoordenacao && <>
-                      <button onClick={()=>openForm(c)} className="btn-secondary text-xs py-1.5 px-3"><Edit2 size={13}/>Editar</button>
+                      <button onClick={()=>openForm(c)} disabled={!turmasLoaded} className="btn-secondary text-xs py-1.5 px-3 disabled:opacity-50"><Edit2 size={13}/>Editar</button>
                       <button onClick={()=>setConfirmDelete(c.id)} className="btn-danger text-xs py-1.5 px-3"><Trash2 size={13}/>Desativar</button>
                     </>}
                   </div>
@@ -277,7 +298,9 @@ export default function Crismandos() {
               <button onClick={()=>setShowForm(false)} className="text-gray-400"><X size={18}/></button>
             </div>
             <div className="px-6 py-5 space-y-5">
+              {formError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{formError}</p>}
               <div><label className="block text-xs font-medium text-gray-600 mb-1">Nome completo *</label><input value={form.nome} onChange={e=>setForm({...form,nome:e.target.value})} className="input-field" placeholder="Nome do crismando"/></div>
+              {editId && <div><label htmlFor="crismando-turma" className="block text-sm font-medium text-navy-700">Turma do crismando</label><select id="crismando-turma" value={selectedTurmaId} onChange={event=>setSelectedTurmaId(event.target.value)} className="input-field mt-1 min-h-11">{selectedTurmaId === '__choose__' && <option value="__choose__">Escolha uma turma</option>}<option value="">Sem turma</option>{turmas.filter(item=>item.ativo!==false).map(item=><option key={item.id} value={item.id}>{item.nome}</option>)}</select><p className="mt-1 text-xs text-gray-600">Ao salvar, o crismando sai das outras turmas e fica apenas na escolhida.</p></div>}
               <div className="grid grid-cols-2 gap-3">
                 <div><label className="block text-xs font-medium text-gray-600 mb-1">Data de Nascimento</label><input type="date" value={form.dataNascimento} onChange={e=>setForm({...form,dataNascimento:e.target.value})} className="input-field"/></div>
                 <div><label className="block text-xs font-medium text-gray-600 mb-1">Telefone</label><input value={phoneMask(form.telefone)} onChange={e=>setForm({...form,telefone:e.target.value.replace(/\D/g,'')})} className="input-field" placeholder="(11) 99999-9999"/></div>

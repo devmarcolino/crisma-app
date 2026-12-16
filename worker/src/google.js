@@ -107,3 +107,29 @@ export async function disableTurma(env, id, actorUid, bearer) {
   const mask = Object.keys(fields).map(key => `updateMask.fieldPaths=${esc(key)}`).join('&');
   await requestJson(`${collectionUrl(env)}/${esc(id)}?${mask}`, 'PATCH', { fields }, bearer);
 }
+
+export async function crismandoIsActive(env, id, bearer) {
+  const url = `https://firestore.googleapis.com/v1/projects/${esc(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/crismandos/${esc(id)}`;
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${bearer}` } });
+  if (response.status === 404) return false;
+  if (!response.ok) throw new Error('Não foi possível consultar o crismando.');
+  return (await response.json()).fields?.ativo?.booleanValue !== false;
+}
+
+export async function moveCrismando(env, id, destinationId, turmas, bearer) {
+  const base = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
+  const writes = turmas.filter(turma => turma.ativo && (turma.crismandoIds.includes(id) || turma.id === destinationId)).map(turma => {
+    const ids = turma.crismandoIds.filter(memberId => memberId !== id);
+    if (turma.id === destinationId) ids.push(id);
+    return {
+      update: { name: `${base}/turmas/${turma.id}`, fields: {
+        crismandoIds: { arrayValue: { values: ids.map(value) } },
+        updatedAt: value(new Date().toISOString()),
+      } },
+      updateMask: { fieldPaths: ['crismandoIds', 'updatedAt'] },
+      currentDocument: { exists: true },
+    };
+  });
+  if (!writes.length) return;
+  await requestJson(`https://firestore.googleapis.com/v1/${base}:commit`, 'POST', { writes }, bearer);
+}

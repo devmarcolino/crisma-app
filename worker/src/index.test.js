@@ -35,6 +35,14 @@ function fakeEnvironment() {
     const endpoint = String(url);
     if (endpoint.includes('oauth2.googleapis.com/token')) return response({ access_token: 'fake-service-token' });
     if (endpoint.includes('/v1/accounts:lookup')) return response({ users: [{ localId: JSON.parse(options.body).idToken === 'cat-token' ? 'cat' : 'coord', disabled: false }] });
+    if (endpoint.includes('firestore.googleapis.com') && endpoint.includes('/documents/crismandos/')) return response({ fields: { ativo: { booleanValue: true } } });
+    if (endpoint.includes('firestore.googleapis.com') && endpoint.endsWith('/documents:commit')) {
+      for (const write of JSON.parse(options.body).writes) {
+        const id = write.update.name.split('/').pop();
+        turmas.get(id).crismandoIds = write.update.fields.crismandoIds.arrayValue.values.map(item => item.stringValue);
+      }
+      return response({ writeResults: [] });
+    }
     if (endpoint.includes('firestore.googleapis.com') && endpoint.includes('/documents/users?')) return response({ documents: [...users].map(([uid, user]) => ({ name: `projects/demo-crisma/databases/(default)/documents/users/${uid}`, fields: { role: { stringValue: user.role }, ativo: { booleanValue: user.ativo } } })) });
     if (endpoint.includes('firestore.googleapis.com') && endpoint.includes('/documents/turmas?')) return response({ documents: [...turmas].map(([id, turma]) => ({ name: `projects/demo-crisma/databases/(default)/documents/turmas/${id}`, fields: { ativo: { booleanValue: turma.ativo }, catequistaIds: { arrayValue: { values: turma.catequistaIds.map(stringValue => ({ stringValue })) } }, crismandoIds: { arrayValue: { values: turma.crismandoIds.map(stringValue => ({ stringValue })) } } } })) });
     if (endpoint.includes('firestore.googleapis.com') && endpoint.includes('/documents/turmas/') && options.method === 'PATCH') { const id = endpoint.split('/turmas/')[1].split('?')[0]; const fields = JSON.parse(options.body).fields; turmas.set(id, { nome: fields.nome?.stringValue || turmas.get(id)?.nome, ativo: fields.ativo.booleanValue, catequistaIds: fields.catequistaIds?.arrayValue?.values.map(item => item.stringValue) || [], crismandoIds: fields.crismandoIds?.arrayValue?.values.map(item => item.stringValue) || [] }); return response({ name: `projects/demo-crisma/databases/(default)/documents/turmas/${id}` }); }
@@ -111,5 +119,22 @@ test('turma rejeita vínculo duplicado e permite pessoa livre', async () => {
     const accepted = await call(fake.env, '/turma/save', { nome: 'Turma B', sala: '', catequistaIds: ['coord'], crismandoIds: ['student-b'] }, 'coord-token');
     assert.equal(accepted.status, 200);
     assert.deepEqual(fake.turmas.get('second').crismandoIds, ['student-b']);
+  } finally { globalThis.fetch = original; }
+});
+
+test('troca de turma remove o jovem de todas as turmas anteriores', async () => {
+  const fake = fakeEnvironment();
+  fake.turmas.set('duplicate', { nome: 'Turma Duplicada', ativo: true, catequistaIds: [], crismandoIds: ['student-a'] });
+  fake.turmas.set('destination', { nome: 'Turma Destino', ativo: true, catequistaIds: [], crismandoIds: ['student-b'] });
+  const original = globalThis.fetch;
+  globalThis.fetch = fake.fetchMock;
+  try {
+    const denied = await call(fake.env, '/crismando/move', { id: 'student-a', turmaId: 'destination' }, 'cat-token');
+    assert.equal(denied.status, 403);
+    const moved = await call(fake.env, '/crismando/move', { id: 'student-a', turmaId: 'destination' }, 'coord-token');
+    assert.equal(moved.status, 200);
+    assert.deepEqual(fake.turmas.get('first').crismandoIds, []);
+    assert.deepEqual(fake.turmas.get('duplicate').crismandoIds, []);
+    assert.deepEqual(fake.turmas.get('destination').crismandoIds, ['student-b', 'student-a']);
   } finally { globalThis.fetch = original; }
 });
