@@ -49,6 +49,7 @@ const FILTROS = [
   { id:'sacr_crisma',      label:'Fará Crisma' },
   { id:'docs_incompletos', label:'Documentação incompleta' },
   { id:'sem_turma', label:'Sem turma' },
+  { id:'turma_duplicada', label:'Em mais de uma turma' },
 ];
 
 export default function Crismandos() {
@@ -80,6 +81,7 @@ export default function Crismandos() {
 
   const assignments = turmaAssignments(turmas, 'crismando');
   const unassignedCount = lista.filter(c => c.ativo !== false && !assignments.has(c.id)).length;
+  const duplicateCount = lista.filter(c => c.ativo !== false && (assignments.get(c.id)?.length || 0) > 1).length;
 
   const aplicarFiltro = (c) => {
     if (filtro==='todos') return true;
@@ -97,6 +99,7 @@ export default function Crismandos() {
     if (filtro==='sacr_crisma') return !!c.sacramentoCrisma;
     if (filtro==='docs_incompletos') return [c.batismo,c.primeiraComunhao,c.docsPadrinhos,c.comprovanteResidencia].some(v=>!v);
     if (filtro==='sem_turma') return !assignments.has(c.id);
+    if (filtro==='turma_duplicada') return (assignments.get(c.id)?.length || 0) > 1;
     return true;
   };
 
@@ -168,6 +171,7 @@ export default function Crismandos() {
       </div>
 
       {isCoordenacao && unassignedCount > 0 && <button type="button" onClick={() => { setFiltro('sem_turma'); setPage(1); }} className="w-full rounded-xl border border-amber-300 bg-amber-50 p-3 text-left text-sm font-medium text-amber-900 hover:bg-amber-100">{unassignedCount} crismando{unassignedCount !== 1 ? 's' : ''} sem turma. Toque para conferir.</button>}
+      {isCoordenacao && duplicateCount > 0 && <button type="button" onClick={() => { setFiltro('turma_duplicada'); setPage(1); }} className="w-full rounded-xl border border-amber-300 bg-amber-50 p-3 text-left text-sm font-medium text-amber-900 hover:bg-amber-100">{duplicateCount} crismando{duplicateCount !== 1 ? 's' : ''} em mais de uma turma. Toque para ver os nomes e as turmas.</button>}
 
       {/* Busca + Filtro */}
       <div className="space-y-2">
@@ -214,14 +218,15 @@ export default function Crismandos() {
         )}
 
         {visibleRows.map(c=>{
-          const ok=docOk(c); const isOpen=expandido===c.id; const tel=c.telefone?.replace(/\D/g,''); const sacr=sacramentos(c);
+          const ok=docOk(c); const isOpen=expandido===c.id; const tel=c.telefone?.replace(/\D/g,''); const sacr=sacramentos(c); const linkedTurmas=assignments.get(c.id)||[];
           return (
             <div key={c.id} className="card p-0 overflow-hidden">
               <button type="button" aria-expanded={isOpen} className="flex min-h-14 w-full items-center gap-3 px-4 py-3 text-left hover:bg-gray-50" onClick={()=>setExpandido(isOpen?null:c.id)}>
                 <div className="w-9 h-9 rounded-full bg-navy-100 flex items-center justify-center shrink-0 text-sm font-semibold text-navy-700">{c.nome[0].toUpperCase()}</div>
                 <div className="flex-1 min-w-0">
                   <p className="font-medium text-navy-800 text-sm">{c.nome}</p>
-                  <p className="text-xs text-gray-500 truncate">{assignments.get(c.id)?.map(t => t.nome).join(', ') || 'Sem turma'} · {c.nomePais||'—'}</p>
+                  <p className="text-xs text-gray-500 truncate">{linkedTurmas.map(t => t.nome).join(', ') || 'Sem turma'} · {c.nomePais||'—'}</p>
+                  {linkedTurmas.length > 1 && <p className="mt-1 text-xs font-semibold text-amber-800">Em mais de uma turma: {linkedTurmas.map(t=>t.nome).join(', ')}</p>}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${ok===4?'bg-green-100 text-green-700':ok>0?'bg-yellow-100 text-yellow-700':'bg-red-100 text-red-700'}`}>Docs {ok}/4</span>
@@ -232,6 +237,7 @@ export default function Crismandos() {
 
               {isOpen && (
                 <div className="border-t border-gray-100 px-4 py-4 bg-gray-50 space-y-4">
+                  {linkedTurmas.length > 1 && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900">Este crismando está vinculado a {linkedTurmas.map(t=>t.nome).join(', ')}. Corrija o vínculo na aba Turmas.</p>}
                   <div className="grid grid-cols-2 gap-3 text-sm">
                     <div><p className="text-xs text-gray-400">Nascimento</p><p className="font-medium">{c.dataNascimento?new Date(c.dataNascimento+'T12:00:00').toLocaleDateString('pt-BR'):'—'}</p></div>
                     <div><p className="text-xs text-gray-400">Telefone</p><p className="font-medium">{phoneMask(c.telefone||'')||'—'}</p></div>
